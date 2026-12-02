@@ -121,7 +121,7 @@ namespace PraetorisClient.CreatureOwnership
             };
         }
 
-        private static void RemoveInheritedPlacementColliders(GameObject prefab)
+        internal static void RemoveInheritedPlacementColliders(GameObject prefab)
         {
             ItemStand[] itemStands = prefab.GetComponentsInChildren<ItemStand>(true);
             foreach (ItemStand itemStand in itemStands)
