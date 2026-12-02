@@ -156,6 +156,7 @@ namespace PraetorisClient
             }
             CreatureOwnerWardPiece.Initialize();
             PrefabManager.OnVanillaPrefabsAvailable += FreeBuildWard.Register;
+            FreeBuildFlight.Register();
             CreatureOwnerWardCommand.Register();
             NetworkWardFeature.NetworkWardPiece.Initialize();
             ServerChestPiece.Initialize();
@@ -221,6 +222,8 @@ namespace PraetorisClient
             }
         }
 
+        private void FixedUpdate() => FreeBuildFlight.CheckBoundary();
+
         private void Update()
         {
             GuardStoneFeature.SpawnIslandWards.Update();
@@ -236,6 +239,7 @@ namespace PraetorisClient
 
         private void OnDestroy()
         {
+            FreeBuildFlight.Stop();
             GuardStoneFeature.GuardStoneMapPins.Clear();
             GuardStoneFeature.SpawnIslandWards.ClearSurvey();
             PrefabManager.OnPrefabsRegistered -= BossSpawnMessageSuppression.Refresh;
