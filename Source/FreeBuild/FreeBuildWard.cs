@@ -34,6 +34,7 @@ namespace PraetorisClient
             CustomPiece piece = new(PrefabName, "guard_stone", new PieceConfig
             {
                 Name = "Free Build Ward",
+                Enabled = false,
                 Description = "Allows listed event builders to build without materials inside the marked area.",
                 PieceTable = PieceTables.Hammer,
                 Category = PieceCategories.Misc,
