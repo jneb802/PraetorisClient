@@ -155,6 +155,7 @@ namespace PraetorisClient
                 EpicLootFeature.PraetorisShardstones.Initialize();
             }
             CreatureOwnerWardPiece.Initialize();
+            PrefabManager.OnVanillaPrefabsAvailable += FreeBuildWard.Register;
             CreatureOwnerWardCommand.Register();
             NetworkWardFeature.NetworkWardPiece.Initialize();
             ServerChestPiece.Initialize();
@@ -241,6 +242,7 @@ namespace PraetorisClient
             SynchronizationManager.OnConfigurationSynchronized -= OnConfigurationSynchronized;
             CleanseMeadFeature.Shutdown();
             CreatureOwnerWardPiece.Shutdown();
+            PrefabManager.OnVanillaPrefabsAvailable -= FreeBuildWard.Register;
             NetworkWardFeature.NetworkWardPiece.Shutdown();
             WardBuildIcon.Shutdown();
             ServerChestPiece.Shutdown();
