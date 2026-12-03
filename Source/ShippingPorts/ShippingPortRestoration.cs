@@ -123,7 +123,7 @@ namespace PraetorisClient
                 try
                 {
                     PortStructurePlan plan = PortStructurePlan.Create(location.m_prefab.Asset, selected, trader);
-                    string summary = $"Port {trader.GetString("PortName")} ({guid}): layout={location.m_prefab.Name}, existing={plan.Existing.Count}, damaged={plan.Damaged.Count}, missing={plan.Missing.Count}.";
+                    string summary = $"Port {trader.GetString("PortName")} ({guid}): layout={location.m_prefabName}, existing={plan.Existing.Count}, damaged={plan.Damaged.Count}, missing={plan.Missing.Count}.";
                     if (operation == "preview")
                     {
                         string missing = string.Join(", ", plan.Missing.GroupBy(entry => Utils.GetPrefabName(entry.Template.gameObject))
@@ -166,7 +166,7 @@ namespace PraetorisClient
         private static bool IsPortLocation(ZoneSystem.ZoneLocation? location)
         {
             if (location == null) return false;
-            string name = location.m_prefab.Name;
+            string name = location.m_prefabName;
             return name == "MWL_Port1" || name == "MWL_Port2" || name == "MWL_Port3" ||
                 name == "MWL_Port4" || name == "MWL_Port5" || name == "MWL_Port6";
         }
