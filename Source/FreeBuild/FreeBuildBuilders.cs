@@ -41,6 +41,12 @@ namespace PraetorisClient
         private static List<Entry> _entries = new();
         private static readonly HashSet<string> Granted = new(StringComparer.Ordinal);
         private static readonly Dictionary<ZNetPeer, bool> Sent = new();
+        // Bindings seen this session. A save from an editor that still holds an older copy of the
+        // file can drop an account line. The name then stays bound to the remembered account.
+        private static readonly Dictionary<string, string> Remembered = new(StringComparer.OrdinalIgnoreCase);
+        // Crossplay servers verify a client's account after RPC_PeerInfo. Only verified accounts are evaluated.
+        private static readonly HashSet<string> VerifiedPlayFab = new(StringComparer.Ordinal);
+        private static bool _loaded;
         private static float _nextPoll;
 
         private sealed class Entry
@@ -59,7 +65,8 @@ namespace PraetorisClient
             // BepInEx/config is a symlink on Valdev and production. FileSystemWatcher does not
             // report edits through it (see NetworkWardAccess), so compare the write time instead.
             DateTime written = File.Exists(_path) ? File.GetLastWriteTimeUtc(_path) : DateTime.MinValue;
-            if (written == _writeTime) return;
+            if (_loaded && written == _writeTime) return;
+            _loaded = true;
             _writeTime = written;
             Load();
             Refresh();
@@ -95,7 +102,11 @@ namespace PraetorisClient
             Dictionary<string, Entry> names = new(StringComparer.OrdinalIgnoreCase);
             foreach (Entry entry in entries)
             {
-                if (entry.Account.Length > 0) Granted.Add(entry.Account);
+                if (entry.Account.Length > 0)
+                {
+                    Granted.Add(entry.Account);
+                    if (!Remembered.ContainsKey(entry.Name)) Remembered[entry.Name] = entry.Account;
+                }
                 if (!names.TryGetValue(entry.Name, out Entry first)) { names[entry.Name] = entry; continue; }
                 if (entry.Account.Length == 0 || first.Account.Length == 0)
                     PraetorisClientPlugin.Log.LogWarning($"Free Build Ward: \"{entry.Name}\" is listed on lines {first.Line} and {entry.Line}. " +
@@ -276,7 +287,7 @@ namespace PraetorisClient
         private static bool Evaluate(ZNetPeer peer)
         {
             string account = PeerAccount(peer);
-            if (account.Length == 0) return false;
+            if (account.Length == 0 || ZNet.m_onlineBackend != OnlineBackendType.Steamworks && !VerifiedPlayFab.Contains(account)) return false;
             if (Granted.Contains(account)) return true;
             string name = peer.m_playerName ?? "";
             List<Entry> matches = _entries.Where(entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -290,6 +301,12 @@ namespace PraetorisClient
                 return false;
             }
             Entry pending = matches[0];
+            if (Remembered.TryGetValue(name, out string remembered) && remembered != account)
+            {
+                PraetorisClientPlugin.Log.LogWarning($"Free Build Ward: {account} joined as \"{name}\", which was bound to {remembered} " +
+                    $"before the account line was removed. {account} is not a builder. To permit it, write account: {account} under the name.");
+                return false;
+            }
             List<string> others = ZNet.instance.GetPeers()
                 .Where(other => other != peer && other.IsReady() && string.Equals(other.m_playerName, name, StringComparison.OrdinalIgnoreCase))
                 .Select(PeerAccount).Where(other => other != account).Distinct().ToList();
@@ -316,7 +333,7 @@ namespace PraetorisClient
             string newline = _text.Contains("\r\n") ? "\r\n" : "\n";
             List<string> lines = _text.Replace("\r\n", "\n").Split('\n').ToList();
             string indent = new(' ', entry.Indent);
-            lines[entry.Line - 1] = $"{indent}- name: {entry.Name}{entry.Comment}";
+            lines[entry.Line - 1] = $"{indent}- name: {Quote(entry.Name)}{entry.Comment}";
             lines.Insert(entry.Line, $"{indent}  account: {account}");
             string text = string.Join(newline, lines);
             try { File.WriteAllText(_path, text, new UTF8Encoding(false)); }
@@ -328,8 +345,15 @@ namespace PraetorisClient
             _text = text;
             _writeTime = File.GetLastWriteTimeUtc(_path);
             entry.Account = account;
+            Remembered[entry.Name] = account;
             foreach (Entry later in _entries.Where(later => later.Line > entry.Line)) later.Line++;
             return true;
+        }
+
+        private static string Quote(string name)
+        {
+            if (name.IndexOfAny(new[] { '"', '\'', '[', ']', '{', '}', ',', ':', '#' }) < 0) return name;
+            return name.Contains("\"") ? "'" + name + "'" : "\"" + name + "\"";
         }
 
         internal static void RegisterCommand()
@@ -373,6 +397,9 @@ namespace PraetorisClient
             {
                 LocalPermitted = false;
                 Sent.Clear();
+                Remembered.Clear();
+                VerifiedPlayFab.Clear();
+                _loaded = false;
                 _entries = new List<Entry>();
                 Granted.Clear();
                 _text = "";
@@ -412,7 +439,28 @@ namespace PraetorisClient
         [HarmonyPatch(typeof(ZNet), "Disconnect")]
         private static class ForgetPeer
         {
-            private static void Postfix(ZNetPeer peer) => Sent.Remove(peer);
+            private static void Postfix(ZNetPeer peer)
+            {
+                Sent.Remove(peer);
+                VerifiedPlayFab.Remove(PeerAccount(peer));
+            }
+        }
+
+        [HarmonyPatch(typeof(PlayFabManager), nameof(PlayFabManager.CheckIfUserAuthenticated))]
+        private static class VerifyCrossplayAccount
+        {
+            private static void Prefix(PlatformUserID platformUserId, ref Action<bool> resultCallback)
+            {
+                if (ZNet.instance == null || !ZNet.instance.IsServer()) return;
+                string account = platformUserId.ToString();
+                resultCallback += authenticated =>
+                {
+                    if (!authenticated || ZNet.instance == null) return;
+                    VerifiedPlayFab.Add(account);
+                    foreach (ZNetPeer peer in ZNet.instance.GetPeers())
+                        if (peer.IsReady() && PeerAccount(peer) == account) Send(peer);
+                };
+            }
         }
     }
 }
