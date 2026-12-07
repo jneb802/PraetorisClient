@@ -1,30 +1,27 @@
-using System;
 using System.Collections.Generic;
 using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
 using PraetorisClient.CreatureOwnership;
-using Splatform;
 using UnityEngine;
 
 namespace PraetorisClient
 {
-    public sealed class FreeBuildWard : MonoBehaviour, Hoverable, Interactable, TextReceiver
+    public sealed class FreeBuildWard : MonoBehaviour, Hoverable, Interactable
     {
         internal const string PrefabName = "PraetorisFreeBuildWard";
-        private const string EditRpc = "Praetoris_FreeBuildWardEdit";
+        private const string ActiveRpc = "Praetoris_FreeBuildWardActive";
         private const string ReplyRpc = "Praetoris_FreeBuildWardReply";
-        private static readonly int Builders = "Praetoris_FreeBuildAccounts".GetStableHashCode();
-        private static readonly List<FreeBuildWard> Loaded = new();
+        // Wards are indexed by zone, so a check reads only the wards in the zones that its radius can reach.
+        private static readonly Dictionary<Vector2s, List<FreeBuildWard>> Loaded = new();
         [SerializeField] private CircleProjector _marker = null!;
         [SerializeField] private GameObject _effect = null!;
         private ZNetView _view = null!;
-        private string _list = "";
-        private string[] _accounts = Array.Empty<string>();
-        private string _editingList = "";
+        private Vector2s _zone;
 
-        internal static bool HasLoadedWards => Loaded.Count > 0;
+        // Only a listed player runs ward checks. The server sets the permission (FreeBuildBuilders).
+        internal static bool Active => FreeBuildBuilders.LocalPermitted && Loaded.Count > 0;
         internal static bool LocalAdmin => ZNet.instance != null &&
             (ZNet.instance.IsServer() || SynchronizationManager.Instance.PlayerIsAdmin);
         private static float Radius => Mathf.Max(1f, PraetorisClientPlugin.CreatureOwnerWardRadius.Value);
@@ -58,11 +55,17 @@ namespace PraetorisClient
         {
             _view = GetComponent<ZNetView>();
             if (!_view.IsValid()) return;
-            Loaded.Add(this);
+            _zone = ZoneSystem.GetZone(transform.position);
+            if (!Loaded.TryGetValue(_zone, out List<FreeBuildWard> wards)) Loaded[_zone] = wards = new List<FreeBuildWard>();
+            wards.Add(this);
             InvokeRepeating(nameof(UpdateMarker), 0f, 0.5f);
         }
 
-        private void OnDestroy() => Loaded.Remove(this);
+        private void OnDestroy()
+        {
+            if (!Loaded.TryGetValue(_zone, out List<FreeBuildWard> wards) || !wards.Remove(this)) return;
+            if (wards.Count == 0) Loaded.Remove(_zone);
+        }
 
         private void UpdateMarker()
         {
@@ -74,72 +77,56 @@ namespace PraetorisClient
 
         internal static bool Permits(Vector3 point)
         {
-            foreach (FreeBuildWard ward in Loaded)
-            {
-                if (!ward._view.IsValid() || Utils.DistanceXZ(ward.transform.position, point) >= Radius) continue;
-                ZDO data = ward._view.GetZDO();
-                if (!data.GetBool(ZDOVars.s_enabled)) continue;
-                string list = data.GetString(Builders);
-                if (ward._list != list)
+            if (!Active) return false;
+            Vector2s zone = ZoneSystem.GetZone(point);
+            int reach = Mathf.CeilToInt(Radius / ZoneSystem.c_ZoneSize);
+            for (int x = zone.x - reach; x <= zone.x + reach; x++)
+                for (int y = zone.y - reach; y <= zone.y + reach; y++)
                 {
-                    ward._list = list;
-                    ward._accounts = list.Split(',');
+                    if (!Loaded.TryGetValue(new Vector2s(x, y), out List<FreeBuildWard> wards)) continue;
+                    foreach (FreeBuildWard ward in wards)
+                        if (ward.Covers(point)) return true;
                 }
-                PlatformUserID account = PlatformManager.DistributionPlatform.LocalUser.PlatformUserID;
-                if (account != PlatformUserID.None && Array.IndexOf(ward._accounts, account.ToString()) >= 0) return true;
-            }
             return false;
         }
+
+        private bool Covers(Vector3 point) => _view.IsValid() &&
+            Utils.DistanceXZ(transform.position, point) < Radius && _view.GetZDO().GetBool(ZDOVars.s_enabled);
 
         public string GetHoverName() => "Free Build Ward";
         public float GetHoverOffset() => 0f;
         public string GetHoverText()
         {
             if (_view == null || !_view.IsValid()) return "";
-            ZDO data = _view.GetZDO();
-            string status = data.GetBool(ZDOVars.s_enabled) ? "active" : "inactive";
+            string status = _view.GetZDO().GetBool(ZDOVars.s_enabled) ? "active" : "inactive";
             string text = $"Free Build Ward ({status}, {Radius:0.#} m)";
             if (LocalAdmin)
-                text += "\nBuilders: " + data.GetString(Builders) +
-                    "\n[$KEY_Use] Activate / deactivate\n[$KEY_AltPlace + $KEY_Use] Edit permitted builders";
+                text += "\nBuilders: server list " + FreeBuildBuilders.FileName + "\n[$KEY_Use] Activate / deactivate";
             return Localization.instance.Localize(text);
         }
 
         public bool Interact(Humanoid human, bool hold, bool alt)
         {
-            if (hold || !LocalAdmin || !_view.IsValid()) return false;
-            if (alt)
-            {
-                _editingList = _view.GetZDO().GetString(Builders);
-                TextInput.instance.RequestText(this, "Builders: online names or listed IDs, separated by commas", 2048);
-            }
-            else RequestEdit(_view.GetZDO().GetBool(ZDOVars.s_enabled) ? "off" : "on", "");
+            if (hold || alt || !LocalAdmin || !_view.IsValid()) return false;
+            ZDOID id = _view.GetZDO().m_uid;
+            bool active = !_view.GetZDO().GetBool(ZDOVars.s_enabled);
+            if (ZNet.instance.IsServer()) Notice(SetActive(id, active));
+            else ZNet.instance.GetServerRPC()?.Invoke(ActiveRpc, id, active);
             return true;
         }
 
         public bool UseItem(Humanoid user, ItemDrop.ItemData item) => false;
-        public string GetText() => _editingList;
-        public void SetText(string text) => RequestEdit("builders", text);
-
-        private void RequestEdit(string action, string text)
-        {
-            if (!_view.IsValid() || !LocalAdmin) return;
-            ZDOID id = _view.GetZDO().m_uid;
-            string expected = action == "builders" ? _editingList : "";
-            if (ZNet.instance.IsServer()) Notice(Edit(id, action, text, expected));
-            else ZNet.instance.GetServerRPC()?.Invoke(EditRpc, id, action, text, expected);
-        }
 
         [HarmonyPatch(typeof(ZNet), "OnNewConnection")]
-        private static class RegisterEdit
+        private static class RegisterActive
         {
             private static void Postfix(ZNetPeer peer)
             {
                 if (ZNet.instance.IsServer())
-                    peer.m_rpc.Register<ZDOID, string, string, string>(EditRpc, (rpc, id, action, text, expected) =>
+                    peer.m_rpc.Register<ZDOID, bool>(ActiveRpc, (rpc, id, active) =>
                     {
                         if (peer.IsReady() && ZNet.instance.IsAdmin(PlayerResolver.SafeHostName(peer)))
-                            rpc.Invoke(ReplyRpc, Edit(id, action, text, expected));
+                            rpc.Invoke(ReplyRpc, SetActive(id, active));
                     });
                 else peer.m_rpc.Register<string>(ReplyRpc, (rpc, message) => Notice(message));
             }
@@ -147,46 +134,14 @@ namespace PraetorisClient
 
         private static void Notice(string message) => Player.m_localPlayer?.Message(MessageHud.MessageType.Center, message);
 
-        private static string Edit(ZDOID id, string action, string text, string expected)
+        private static string SetActive(ZDOID id, bool active)
         {
             ZDO data = ZDOMan.instance.GetZDO(id);
             if (data == null || data.GetPrefab() != PrefabName.GetStableHashCode()) return "Ward unavailable.";
-            if (action == "builders")
-            {
-                if (text.Length > 2048) return "Builder list is too long.";
-                if (data.GetString(Builders) != expected) return "Builder list changed. Open it again.";
-                HashSet<string> existing = new(expected.Split(','));
-                SortedSet<string> accounts = new(StringComparer.Ordinal);
-                foreach (string entry in text.Split(','))
-                {
-                    string query = entry.Trim();
-                    if (query.Length == 0) continue;
-                    if (existing.Contains(query)) { accounts.Add(query); continue; }
-                    string? match = null;
-                    foreach (ZNet.PlayerInfo player in ZNet.instance.GetPlayerList())
-                    {
-                        PlatformUserID account = player.m_userInfo.m_id;
-                        if (account == PlatformUserID.None || (!string.Equals(player.m_name, query, StringComparison.OrdinalIgnoreCase)
-                            && account.ToString() != query)) continue;
-                        if (match != null && match != account.ToString()) return "Ambiguous name. Enter the platform ID.";
-                        match = account.ToString();
-                    }
-                    if (match == null) return "Unknown builder: " + query;
-                    accounts.Add(match);
-                }
-                string list = string.Join(",", accounts);
-                if (list.Length > 2048) return "Builder list is too long.";
-                data.SetOwner(ZDOMan.GetSessionID());
-                data.Set(Builders, list);
-            }
-            else if (action == "on" || action == "off")
-            {
-                data.SetOwner(ZDOMan.GetSessionID());
-                data.Set(ZDOVars.s_enabled, action == "on");
-            }
-            else return "Unknown ward setting.";
+            data.SetOwner(ZDOMan.GetSessionID());
+            data.Set(ZDOVars.s_enabled, active);
             ZDOMan.instance.ForceSendZDO(id);
-            return "Free Build Ward updated.";
+            return active ? "Free Build Ward activated." : "Free Build Ward deactivated.";
         }
     }
 }

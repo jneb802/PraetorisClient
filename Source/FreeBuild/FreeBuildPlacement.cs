@@ -28,7 +28,7 @@ namespace PraetorisClient
         }
 
         private static bool IsCandidate(Player player, Piece piece) =>
-            FreeBuildWard.HasLoadedWards && player == Player.m_localPlayer && piece != null &&
+            FreeBuildWard.Active && player == Player.m_localPlayer && piece != null &&
             player.GetSelectedPiece() == piece && player.GetBuildTool().name == PieceTables.Hammer &&
             piece.FreeBuildKey() == GlobalKeys.NoBuildCost && piece.GetComponent<ZNetView>() != null;
 
