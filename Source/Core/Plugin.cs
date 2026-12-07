@@ -157,6 +157,7 @@ namespace PraetorisClient
             CreatureOwnerWardPiece.Initialize();
             PrefabManager.OnVanillaPrefabsAvailable += FreeBuildWard.Register;
             FreeBuildFlight.Register();
+            FreeBuildBuilders.RegisterCommand();
             CreatureOwnerWardCommand.Register();
             NetworkWardFeature.NetworkWardPiece.Initialize();
             ServerChestPiece.Initialize();
@@ -233,6 +234,7 @@ namespace PraetorisClient
                 RpcTraceTelemetry.BackgroundUpdate();
 
             SurtlingBoatFeature.Update();
+            FreeBuildBuilders.Update();
             ServerChestPlacement.Update();
             ServerGuideFeature.ServerGuide.Update();
         }
