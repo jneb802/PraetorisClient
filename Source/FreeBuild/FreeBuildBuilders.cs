@@ -118,7 +118,8 @@ namespace PraetorisClient
             int pending = entries.Count(entry => entry.Account.Length == 0);
             PraetorisClientPlugin.Log.LogInfo($"Free Build Ward: read {FileName}: {entries.Count} entries, {Granted.Count} bound accounts, " +
                 $"{pending} names waiting for their first join.");
-            foreach (Entry entry in entries.Where(entry => entry.Account.Length == 0))
+            foreach (Entry entry in entries.Where(entry => entry.Account.Length == 0 &&
+                         entries.Count(other => string.Equals(other.Name, entry.Name, StringComparison.OrdinalIgnoreCase)) == 1))
                 PraetorisClientPlugin.Log.LogInfo($"Free Build Ward: \"{entry.Name}\" (line {entry.Line}) has no account yet. " +
                     "It is bound to the first account that joins with this character name.");
         }
