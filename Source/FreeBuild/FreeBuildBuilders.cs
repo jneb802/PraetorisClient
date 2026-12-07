@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using HarmonyLib;
 using Splatform;
 using UnityEngine;
@@ -10,8 +9,9 @@ using UnityEngine;
 namespace PraetorisClient
 {
     // The server owns one Free Build Ward builder list for every ward:
-    // BepInEx/config/FreeBuildBuilders.yml. The server sends each connected
-    // player one permission message on join and one when the list changes it.
+    // BepInEx/config/FreeBuildBuilders.yml. It lists Steam IDs, like adminlist.txt.
+    // The server sends each connected player one permission message on join and
+    // one when a list change affects that player.
     internal static class FreeBuildBuilders
     {
         internal const string FileName = "FreeBuildBuilders.yml";
@@ -21,14 +21,11 @@ namespace PraetorisClient
         private const string Template =
             "# Free Build Ward builders. The server reads this file at startup and within 2 seconds of each change.\n" +
             "# A listed player builds without materials and can fly inside every active Free Build Ward.\n" +
-            "# Add a character name. The first account that joins with that name is bound to it,\n" +
-            "# and the server writes that account under the name. Write the account yourself to bind it in advance.\n" +
-            "# An account is Steam_<SteamID64> (a bare SteamID64 is also accepted). Remove an entry to revoke access.\n" +
+            "# List one Steam ID (SteamID64, or Steam_<SteamID64>) per line. A comment after # is only a note.\n" +
+            "# Remove a line to revoke access. If the file is invalid, no player is a builder.\n" +
             "#\n" +
             "# builders:\n" +
-            "#   - Oldguy\n" +
-            "#   - name: Ghost\n" +
-            "#     account: Steam_76561198000000000\n" +
+            "#   - 76561198000000000  # Oldguy\n" +
             "builders: []\n";
 
         // Client: the permission the server last sent on this connection.
@@ -37,26 +34,12 @@ namespace PraetorisClient
         // Server state.
         private static string _path = "";
         private static DateTime _writeTime;
-        private static string _text = "";
-        private static List<Entry> _entries = new();
-        private static readonly HashSet<string> Granted = new(StringComparer.Ordinal);
-        private static readonly Dictionary<ZNetPeer, bool> Sent = new();
-        // Bindings seen this session. A save from an editor that still holds an older copy of the
-        // file can drop an account line. The name then stays bound to the remembered account.
-        private static readonly Dictionary<string, string> Remembered = new(StringComparer.OrdinalIgnoreCase);
-        // Crossplay servers verify a client's account after RPC_PeerInfo. Only verified accounts are evaluated.
-        private static readonly HashSet<string> VerifiedPlayFab = new(StringComparer.Ordinal);
         private static bool _loaded;
         private static float _nextPoll;
-
-        private sealed class Entry
-        {
-            internal string Name = "";
-            internal string Account = "";
-            internal int Line;
-            internal int Indent;
-            internal string Comment = "";
-        }
+        private static readonly HashSet<string> Granted = new(StringComparer.Ordinal);
+        private static readonly Dictionary<ZNetPeer, bool> Sent = new();
+        // Crossplay servers verify a client's account after RPC_PeerInfo. Only verified accounts are evaluated.
+        private static readonly HashSet<string> VerifiedPlayFab = new(StringComparer.Ordinal);
 
         internal static void Update()
         {
@@ -74,9 +57,7 @@ namespace PraetorisClient
 
         private static void Load()
         {
-            _entries = new List<Entry>();
             Granted.Clear();
-            _text = "";
             if (!File.Exists(_path))
             {
                 if (!ZNet.instance.IsDedicated()) return;
@@ -92,167 +73,79 @@ namespace PraetorisClient
                 PraetorisClientPlugin.Log.LogError("Free Build Ward: cannot read " + _path + ". No player is a builder. " + exception.Message);
                 return;
             }
-            if (!TryParse(text, out List<Entry> entries, out string error))
+            if (!TryParse(text, out List<string> accounts, out string error))
             {
                 PraetorisClientPlugin.Log.LogError("Free Build Ward: " + FileName + " " + error + " No player is a builder until the file is fixed.");
                 return;
             }
-            _text = text;
-            _entries = entries;
-            Dictionary<string, Entry> names = new(StringComparer.OrdinalIgnoreCase);
-            foreach (Entry entry in entries)
-            {
-                if (entry.Account.Length > 0)
-                {
-                    Granted.Add(entry.Account);
-                    if (!Remembered.ContainsKey(entry.Name)) Remembered[entry.Name] = entry.Account;
-                }
-                if (!names.TryGetValue(entry.Name, out Entry first)) { names[entry.Name] = entry; continue; }
-                if (entry.Account.Length == 0 || first.Account.Length == 0)
-                    PraetorisClientPlugin.Log.LogWarning($"Free Build Ward: \"{entry.Name}\" is listed on lines {first.Line} and {entry.Line}. " +
-                        "A name without an account is not bound while the same name has another entry.");
-                else if (entry.Account != first.Account)
-                    PraetorisClientPlugin.Log.LogWarning($"Free Build Ward: \"{entry.Name}\" is listed with two accounts ({first.Account}, {entry.Account}). " +
-                        "Both accounts are builders.");
-            }
-            int pending = entries.Count(entry => entry.Account.Length == 0);
-            PraetorisClientPlugin.Log.LogInfo($"Free Build Ward: read {FileName}: {entries.Count} entries, {Granted.Count} bound accounts, " +
-                $"{pending} names waiting for their first join.");
-            foreach (Entry entry in entries.Where(entry => entry.Account.Length == 0 &&
-                         entries.Count(other => string.Equals(other.Name, entry.Name, StringComparison.OrdinalIgnoreCase)) == 1))
-                PraetorisClientPlugin.Log.LogInfo($"Free Build Ward: \"{entry.Name}\" (line {entry.Line}) has no account yet. " +
-                    "It is bound to the first account that joins with this character name.");
+            foreach (string account in accounts)
+                if (!Granted.Add(account))
+                    PraetorisClientPlugin.Log.LogWarning($"Free Build Ward: {account} is listed more than once in {FileName}.");
+            PraetorisClientPlugin.Log.LogInfo($"Free Build Ward: read {FileName}: {Granted.Count} builder accounts.");
         }
 
-        // Accepted YAML: a "builders" key with a list of names, or of maps with "name" and "account".
+        // Accepted YAML: a "builders" key with a block list of Steam IDs, or "builders: []".
         // Anything else is an error, and an error grants nothing.
-        private static bool TryParse(string text, out List<Entry> entries, out string error)
+        private static bool TryParse(string text, out List<string> accounts, out string error)
         {
-            entries = new List<Entry>();
+            accounts = new List<string>();
             error = "";
             string[] lines = text.Replace("\r\n", "\n").Split('\n');
             bool listStarted = false, emptyList = false;
-            Entry? open = null;
-            int openIndent = -1;
             for (int index = 0; index < lines.Length; index++)
             {
                 int number = index + 1;
-                string line = StripComment(lines[index], out string comment);
-                if (line.Trim().Length == 0) continue;
-                int indent = line.Length - line.TrimStart().Length;
-                string body = line.Trim();
+                string body = StripComment(lines[index]).Trim();
+                if (body.Length == 0) continue;
                 if (!listStarted)
                 {
-                    if (indent != 0 || !body.StartsWith("builders:", StringComparison.Ordinal))
+                    if (lines[index].StartsWith(" ", StringComparison.Ordinal) || !body.StartsWith("builders:", StringComparison.Ordinal))
                     {
                         error = $"line {number}: expected \"builders:\".";
                         return false;
                     }
                     string rest = body.Substring("builders:".Length).Trim();
                     if (rest == "[]") emptyList = true;
-                    else if (rest.Length > 0) { error = $"line {number}: write each builder on its own \"- \" line."; return false; }
+                    else if (rest.Length > 0) { error = $"line {number}: write each Steam ID on its own \"- \" line."; return false; }
                     listStarted = true;
                     continue;
                 }
                 if (emptyList) { error = $"line {number}: \"builders: []\" cannot have entries. Remove \"[]\"."; return false; }
-                if (body.StartsWith("- ", StringComparison.Ordinal) || body == "-")
+                if (!body.StartsWith("- ", StringComparison.Ordinal) || !TryAccount(Unquote(body.Substring(2).Trim()), out string account))
                 {
-                    if (!Finish(open, out error)) return false;
-                    open = new Entry { Line = number, Indent = indent, Comment = comment };
-                    openIndent = indent + 2;
-                    string item = body.Substring(1).Trim();
-                    if (!SplitKey(item, out string key, out string value))
-                    {
-                        if (!TryScalar(item, out open.Name)) { error = $"line {number}: invalid name {item}."; return false; }
-                        if (!Finish(open, out error)) return false;
-                        entries.Add(open);
-                        open = null;
-                        continue;
-                    }
-                    if (!SetField(open, key, value, number, out error)) return false;
-                    entries.Add(open);
-                    continue;
-                }
-                if (open == null || indent != openIndent || !SplitKey(body, out string field, out string fieldValue))
-                {
-                    error = $"line {number}: expected \"- Name\" or \"- name: Name\" with \"account:\" indented under it.";
+                    error = $"line {number}: expected \"- <SteamID64>\", found \"{body}\".";
                     return false;
                 }
-                if (!SetField(open, field, fieldValue, number, out error)) return false;
+                accounts.Add(account);
             }
             if (!listStarted) { error = "has no \"builders:\" key."; return false; }
-            return Finish(open, out error);
-        }
-
-        private static bool SetField(Entry entry, string key, string value, int number, out string error)
-        {
-            error = "";
-            if (!TryScalar(value, out string scalar)) { error = $"line {number}: invalid value {value}."; return false; }
-            if (key == "name" && entry.Name.Length == 0) entry.Name = scalar;
-            else if (key == "account" && entry.Account.Length == 0)
-            {
-                if (!TryAccount(scalar, out entry.Account))
-                {
-                    error = $"line {number}: \"{scalar}\" is not an account. Write Steam_<SteamID64>.";
-                    return false;
-                }
-            }
-            else { error = $"line {number}: unexpected or repeated key \"{key}\"."; return false; }
             return true;
         }
 
-        private static bool Finish(Entry? entry, out string error)
-        {
-            error = entry == null || entry.Name.Length > 0 ? "" : $"line {entry.Line}: the entry has no name.";
-            return error.Length == 0;
-        }
+        private static string Unquote(string value) =>
+            value.Length >= 2 && (value[0] == '"' || value[0] == '\'') && value[value.Length - 1] == value[0]
+                ? value.Substring(1, value.Length - 2).Trim() : value;
 
-        private static bool SplitKey(string text, out string key, out string value)
+        private static string StripComment(string line)
         {
-            key = value = "";
-            if (text.StartsWith("\"", StringComparison.Ordinal) || text.StartsWith("'", StringComparison.Ordinal)) return false;
-            int colon = text.IndexOf(": ", StringComparison.Ordinal);
-            if (colon < 0 && text.EndsWith(":", StringComparison.Ordinal)) colon = text.Length - 1;
-            if (colon <= 0) return false;
-            key = text.Substring(0, colon).Trim();
-            value = text.Substring(colon + 1).Trim();
-            return true;
-        }
-
-        private static bool TryScalar(string text, out string value)
-        {
-            value = text.Trim();
-            if (value.Length >= 2 && (value[0] == '"' || value[0] == '\'') && value[value.Length - 1] == value[0])
-                value = value.Substring(1, value.Length - 2);
-            else if (value.IndexOfAny(new[] { '"', '\'', '[', ']', '{', '}', ',', ':' }) >= 0) return false;
-            value = value.Trim();
-            return value.Length > 0;
-        }
-
-        private static string StripComment(string line, out string comment)
-        {
-            comment = "";
             char quote = '\0';
             for (int i = 0; i < line.Length; i++)
             {
                 char c = line[i];
                 if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
                 if (c == '"' || c == '\'') quote = c;
-                else if (c == '#' && (i == 0 || char.IsWhiteSpace(line[i - 1])))
-                {
-                    comment = " " + line.Substring(i);
-                    return line.Substring(0, i);
-                }
+                else if (c == '#' && (i == 0 || char.IsWhiteSpace(line[i - 1]))) return line.Substring(0, i);
             }
             return line;
         }
 
+        // Accept a SteamID64 or Steam_<SteamID64>. Other text is an error.
         private static bool TryAccount(string text, out string account)
         {
             account = "";
-            if (ulong.TryParse(text, out ulong steamId) && steamId != 0) text = "Steam_" + steamId;
-            if (!PlatformUserID.TryParse(text, out PlatformUserID id) || !id.IsValid) return false;
-            account = id.ToString();
+            if (text.StartsWith("Steam_", StringComparison.Ordinal)) text = text.Substring("Steam_".Length);
+            if (text.Length != 17 || !ulong.TryParse(text, out ulong steamId) || steamId == 0) return false;
+            account = "Steam_" + steamId;
             return true;
         }
 
@@ -276,85 +169,15 @@ namespace PraetorisClient
         private static void Send(ZNetPeer peer)
         {
             // A client starts each connection without permission, so a denied player gets no message.
-            bool permitted = Evaluate(peer);
+            string account = PeerAccount(peer);
+            bool verified = ZNet.m_onlineBackend == OnlineBackendType.Steamworks || VerifiedPlayFab.Contains(account);
+            bool permitted = verified && Granted.Contains(account);
             bool previous = Sent.TryGetValue(peer, out bool sent) && sent;
             Sent[peer] = permitted;
             if (previous == permitted) return;
             peer.m_rpc.Invoke(PermissionRpc, permitted);
             PraetorisClientPlugin.Log.LogInfo($"Free Build Ward: sent permission {(permitted ? "granted" : "denied")} to " +
                 PlayerResolver.DescribePeer(peer) + ".");
-        }
-
-        private static bool Evaluate(ZNetPeer peer)
-        {
-            string account = PeerAccount(peer);
-            if (account.Length == 0 || ZNet.m_onlineBackend != OnlineBackendType.Steamworks && !VerifiedPlayFab.Contains(account)) return false;
-            if (Granted.Contains(account)) return true;
-            string name = peer.m_playerName ?? "";
-            List<Entry> matches = _entries.Where(entry => string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (matches.Count == 0) return false;
-            if (matches.Count > 1 || matches[0].Account.Length > 0)
-            {
-                string bound = string.Join(", ", matches.Where(entry => entry.Account.Length > 0).Select(entry => entry.Account));
-                PraetorisClientPlugin.Log.LogWarning($"Free Build Ward: {account} joined as \"{name}\", which " +
-                    (bound.Length > 0 ? "is bound to " + bound : "is listed more than once") +
-                    $". {account} is not a builder. To permit it, add an entry with account: {account}.");
-                return false;
-            }
-            Entry pending = matches[0];
-            if (Remembered.TryGetValue(name, out string remembered) && remembered != account)
-            {
-                PraetorisClientPlugin.Log.LogWarning($"Free Build Ward: {account} joined as \"{name}\", which was bound to {remembered} " +
-                    $"before the account line was removed. {account} is not a builder. To permit it, write account: {account} under the name.");
-                return false;
-            }
-            List<string> others = ZNet.instance.GetPeers()
-                .Where(other => other != peer && other.IsReady() && string.Equals(other.m_playerName, name, StringComparison.OrdinalIgnoreCase))
-                .Select(PeerAccount).Where(other => other != account).Distinct().ToList();
-            if (others.Count > 0)
-            {
-                PraetorisClientPlugin.Log.LogWarning($"Free Build Ward: \"{name}\" is not bound. Accounts {account}, {string.Join(", ", others)} " +
-                    "are online with this name. Write the correct account under the name.");
-                return false;
-            }
-            if (!Bind(pending, account)) return false;
-            Granted.Add(account);
-            PraetorisClientPlugin.Log.LogInfo($"Free Build Ward: bound \"{name}\" (line {pending.Line}) to {account} at its first join.");
-            return true;
-        }
-
-        // Write the account under the entry so the binding persists across restarts.
-        private static bool Bind(Entry entry, string account)
-        {
-            if (!File.Exists(_path) || File.GetLastWriteTimeUtc(_path) != _writeTime)
-            {
-                _nextPoll = 0f;
-                return false;
-            }
-            string newline = _text.Contains("\r\n") ? "\r\n" : "\n";
-            List<string> lines = _text.Replace("\r\n", "\n").Split('\n').ToList();
-            string indent = new(' ', entry.Indent);
-            lines[entry.Line - 1] = $"{indent}- name: {Quote(entry.Name)}{entry.Comment}";
-            lines.Insert(entry.Line, $"{indent}  account: {account}");
-            string text = string.Join(newline, lines);
-            try { File.WriteAllText(_path, text, new UTF8Encoding(false)); }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
-            {
-                PraetorisClientPlugin.Log.LogError($"Free Build Ward: cannot write the account for \"{entry.Name}\" to {_path}. " + exception.Message);
-                return false;
-            }
-            _text = text;
-            _writeTime = File.GetLastWriteTimeUtc(_path);
-            entry.Account = account;
-            Remembered[entry.Name] = account;
-            foreach (Entry later in _entries.Where(later => later.Line > entry.Line)) later.Line++;
-            return true;
-        }
-
-        private static string Quote(string name)
-        {
-            if (name.IndexOfAny(new[] { '"', '\'', '[', ']', '{', '}', ',', ':', '#' }) < 0) return name;
-            return name.Contains("\"") ? "'" + name + "'" : "\"" + name + "\"";
         }
 
         internal static void RegisterCommand()
@@ -398,12 +221,9 @@ namespace PraetorisClient
             {
                 LocalPermitted = false;
                 Sent.Clear();
-                Remembered.Clear();
                 VerifiedPlayFab.Clear();
                 _loaded = false;
-                _entries = new List<Entry>();
                 Granted.Clear();
-                _text = "";
                 _writeTime = default;
                 _nextPoll = 0f;
                 _path = Path.Combine(BepInEx.Paths.ConfigPath, FileName);
