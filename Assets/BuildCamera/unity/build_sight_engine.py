@@ -49,6 +49,24 @@ def make_mat(name):
     return m
 for n in MATS: make_mat(n)
 
+# Vanilla atlas textures: UV boxes (u0, v0, u1, v1) that hold texture. The rest of the
+# stone_mat texture is white, so a 1 m tile projection showed white blocks in game.
+ATLAS = {'stone_grey': (0.02, 0.02, 0.71, 0.39)}   # lower-left stone area of stone.png
+ATLAS_SCALE = 0.5                                   # UV units per metre inside the box
+def fit_atlas(f, uv, box):
+    """Move the face's projected UVs into the box, at ATLAS_SCALE or smaller if the face is large.
+    Each face gets its own offset, so neighbouring blocks show different stone."""
+    u0, v0, u1, v1 = box
+    us = [l[uv].uv.x for l in f.loops]; vs = [l[uv].uv.y for l in f.loops]
+    w, h = max(us) - min(us), max(vs) - min(vs)
+    s = min(ATLAS_SCALE, (u1 - u0) / max(w, 1e-6), (v1 - v0) / max(h, 1e-6))
+    c = f.calc_center_median()
+    seed = math.sin(c.x * 12.9898 + c.y * 78.233 + c.z * 37.719) * 43758.5453
+    ru, rv = seed % 1.0, (seed * 7.13) % 1.0
+    ou = u0 + ru * ((u1 - u0) - w * s); ov = v0 + rv * ((v1 - v0) - h * s)
+    for l in f.loops:
+        l[uv].uv = (ou + (l[uv].uv.x - min(us)) * s, ov + (l[uv].uv.y - min(vs)) * s)
+
 class Part:
     def __init__(self, name):
         self.name = name; self.bm = bmesh.new(); self.mats = []
@@ -89,12 +107,14 @@ class Part:
         self.box((w, t, L), M, mat)
     def finish(self, pivot=(0, 0, 0)):
         bm = self.bm
-        bmesh.ops.triangulate(bm, faces=bm.faces[:])
         uv = bm.loops.layers.uv.new('UVMap')
         for f in bm.faces:           # box projection, 1 m = 1 UV tile
             n = f.normal; ax = max(range(3), key=lambda i: abs(n[i]))
             u, v = [(1, 2), (0, 2), (0, 1)][ax]
             for l in f.loops: l[uv].uv = (l.vert.co[u], l.vert.co[v])
+            box = ATLAS.get(self.mats[f.material_index])
+            if box: fit_atlas(f, uv, box)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])   # keeps the UVs of each face
         bmesh.ops.translate(bm, verts=bm.verts[:], vec=-Vector(pivot))
         me = bpy.data.meshes.new(self.name); bm.to_mesh(me); bm.free()
         for m in self.mats: me.materials.append(bpy.data.materials[m])
