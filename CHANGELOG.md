@@ -1,3 +1,45 @@
+## 0.1.124
+
+- Free Build Ward builders now come from one server list of Steam IDs in `BepInEx/config/FreeBuildBuilders.yml`. The server creates the file if it is missing and reloads it within 2 seconds of a change. Admins no longer edit a builder list on each ward.
+- Added the `freebuildwards` server console command. It lists each Free Build Ward with its position and state.
+
+## 0.1.123
+
+- Updated Valheim Endgame to 1.7.0. All seven Uber bosses have new Ascendant appearances.
+- Released Frozen Horde enemies now award Frost Shards when killed. Collect the shards from Drelthor and spend them on idols in his shop.
+- Added cameraTools replay support for encounter rooms and boss effects.
+
+## 0.1.122
+
+- Gammeltroll spawners can spawn another Gammeltroll after 24 hours.
+- Added the Free Build Ward for events. Admins can list builders who can place pieces without materials inside the ward. The hammer recipe is disabled by default.
+- Listed builders can use the fly command inside their ward. Flight ends when they leave the last ward that permits them.
+- Updated shipping port restoration to read the port name on Valheim 1.0.32.
+
+## 0.1.121
+
+- Add body retrieval bounties. At a shipping port, use the Body retrieval NPC to post a Coin reward for bringing back one of your tombstones. The reward is taken when the bounty is posted.
+- Another player accepts the bounty and picks up the tombstone as a parcel. The parcel weighs as much as the items inside it and cannot go through any portal. Delivering it at a shipping port pays the reward.
+- The owner collects the delivered items at a shipping port, with quality, durability and magic effects unchanged. Cancelling a bounty before pickup starts, or looting the tombstone yourself, refunds the full reward.
+- The compendium lists bounties with their owner, reward, weight and status. Players can accept a bounty there and show its tombstone on the map.
+- Register the Body retrieval NPC directly in PraetorisClient. More World Locations AIO 5.2.4 supplies its authored position and facing in each of the six port bundles. Update the server and clients together.
+- Existing generated ports need a separate placement migration; updating these mods does not automatically add the NPC to saved ports.
+
+## 0.1.120
+
+- Block Sacrificial Blood offerings on the original StartTemple platform when SpawnTempleTrophies is enabled.
+- Preserve existing offerings and allow offerings on buildable platforms and platforms outside StartTemple.
+- Include Valheim Endgame 1.6.0, unchanged from 0.1.119.
+
+## 0.1.119
+
+- Update bundled Valheim Endgame to 1.6.0. Update the server and clients together.
+- The Dungeon Master sells tablets for the player's progress tier and the next tier, at 500 coins per tier. Progress requires completion of every lower tier.
+- Give every rewarded participant one next-tier tablet after a successful encounter. Tier 15 gives a Tier 15 tablet. Existing random tablet rewards remain.
+- Ask for confirmation before a one-way Valkyrie ride from a Chiselled Platform.
+- Open every door leaf in a room gate and swing hinged leaves into the room.
+- This release requires quest-ledger format 2 and does not convert older ledgers. Resolve existing version-1 data before deployment; otherwise quest services cannot load it.
+
 ## 0.1.118
 
 - Update bundled Valheim Endgame to 1.5.1. Update the server and clients together.
