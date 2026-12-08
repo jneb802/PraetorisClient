@@ -2,7 +2,9 @@
 
 PraetorisClient is the shared client-and-server mod for Praetoris-specific gameplay, creative-zone, administration, and network measurement features.
 
-This package also includes Valheim Endgame 1.5.1, which adds tablet encounters, map rooms, totems, and personal encounter rewards. Tablet enchanting uses official Epic Loot 0.15.4 support. Tablets cannot receive sockets or shardstones.
+This package also includes Valheim Endgame 1.7.0, which adds tablet encounters, map rooms, totems, and personal encounter rewards. Tablet enchanting uses official Epic Loot 0.15.4 support. Tablets cannot receive sockets or shardstones.
+
+Version 1.6.0 requires quest-ledger format 2. It rejects older quest ledgers without converting them. Resolve existing ledger data before updating. This release candidate still needs multiplayer validation of tablet rewards, Valkyrie confirmation, and room doors.
 
 Remove a separately installed ValheimEndgame test DLL before installing this combined package.
 
