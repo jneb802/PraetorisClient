@@ -55,6 +55,10 @@
     <EmbeddedResource Include="Assets/ServerGuide/*.png">
       <LogicalName>PraetorisClient.GuideImages.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
+    <Compile Remove="Assets/**" />
+    <EmbeddedResource Include="Assets/BuildCamera/praetoris_sightengine">
+      <LogicalName>PraetorisClient.Assets.praetoris_sightengine</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>

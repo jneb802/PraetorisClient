@@ -145,6 +145,7 @@ namespace PraetorisClient
 
             Instance = this;
             BindConfig();
+            BuildCameraFeature.BuildCamera.Initialize(Config);
             BodyBounties.BountyFeature.Initialize();
             EndgameBetaAccess.Initialize();
             PrefabManager.OnPrefabsRegistered += BossSpawnMessageSuppression.Refresh;
@@ -227,6 +228,7 @@ namespace PraetorisClient
 
         private void Update()
         {
+            BuildCameraFeature.BuildCamera.Update();
             GuardStoneFeature.SpawnIslandWards.Update();
             MaintenanceMode.UpdateScheduledWindow();
 
@@ -239,8 +241,11 @@ namespace PraetorisClient
             ServerGuideFeature.ServerGuide.Update();
         }
 
+        private void OnGUI() => BuildCameraFeature.BuildCamera.DrawStatus();
+
         private void OnDestroy()
         {
+            BuildCameraFeature.BuildCamera.Shutdown();
             FreeBuildFlight.Stop();
             GuardStoneFeature.GuardStoneMapPins.Clear();
             GuardStoneFeature.SpawnIslandWards.ClearSurvey();
