@@ -15,8 +15,8 @@ namespace PraetorisClient.BuildCameraFeature
         internal static readonly List<SightEngine> Instances = new List<SightEngine>();
         private static readonly int FuelKey = "praetoris_sightengine_fuel".GetStableHashCode();
         private static readonly int CoresKey = "praetoris_sightengine_cores".GetStableHashCode();
-        private static readonly Color LensLit = new Color(1.1f, 0.25f, 2.2f);
-        private static readonly Color LensDark = new Color(0.06f, 0.02f, 0.1f);
+        // The lit lens and its light have the colour of the Greydwarf eyes that the machine burns.
+        private static readonly Color EyeLight = new Color(0.45f, 0.85f, 1f);
         private const string AddFuelRpc = "Praetoris_SightEngineAddFuel";
         private const string AddCoreRpc = "Praetoris_SightEngineAddCore";
         private const string RemoveCoreRpc = "Praetoris_SightEngineRemoveCore";
@@ -29,6 +29,8 @@ namespace PraetorisClient.BuildCameraFeature
         private CircleProjector? _ring;
         private Light? _light;
         private Material? _lensGlass;
+        private Color _lensLitColor;
+        private Color _lensLitEmission;
         private float _showRingUntil;
         private float _ringSegmentsPerMetre;
         private bool _placed;
@@ -77,7 +79,8 @@ namespace PraetorisClient.BuildCameraFeature
             if (materials.Length > 1)
             {
                 _lensGlass = materials[1];
-                _lensGlass.EnableKeyword("_EMISSION");
+                _lensLitColor = _lensGlass.color;
+                _lensLitEmission = _lensGlass.HasProperty("_EmissionColor") ? _lensGlass.GetColor("_EmissionColor") : Color.black;
             }
 
             Transform lightMount = Utils.FindChild(transform, "Mount_RadiusEffect");
@@ -86,7 +89,7 @@ namespace PraetorisClient.BuildCameraFeature
             lightObject.transform.localPosition = new Vector3(0f, 0f, 0.3f);
             _light = lightObject.AddComponent<Light>();
             _light.type = LightType.Point;
-            _light.color = new Color(0.7f, 0.35f, 1f);
+            _light.color = EyeLight;
             _light.range = 5f;
             _light.intensity = 1.6f;
             _light.shadows = LightShadows.None;
@@ -120,7 +123,12 @@ namespace PraetorisClient.BuildCameraFeature
             for (int slot = 0; slot < CoreSlots; slot++)
                 if (_cores[slot].activeSelf != slot < cores) _cores[slot].SetActive(slot < cores);
             if (_light) _light!.enabled = powered;
-            if (_lensGlass) _lensGlass!.SetColor("_EmissionColor", powered ? LensLit : LensDark);
+            if (_lensGlass)
+            {
+                // Lit: the Greydwarf eye material as the game draws it. No fuel: the same material, dark.
+                _lensGlass!.color = powered ? _lensLitColor : _lensLitColor * 0.08f;
+                _lensGlass.SetColor("_EmissionColor", powered ? _lensLitEmission : Color.black);
+            }
             if (_ring == null) return;
             bool show = !_placed || Time.time < _showRingUntil || BuildCamera.Uses(this);
             SizeRing();

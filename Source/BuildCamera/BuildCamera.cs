@@ -18,6 +18,7 @@ namespace PraetorisClient.BuildCameraFeature
         private static Vector3 _bodyPosition;
         private static Quaternion _rotation;
         private static float _health;
+        private static string _lastEnd = "none";
         private static float _burnTimer;
         private static GUIStyle? _statusStyle;
         private static int CollisionMask => LayerMask.GetMask("Default", "static_solid", "Default_small", "piece", "terrain", "vehicle");
@@ -26,7 +27,7 @@ namespace PraetorisClient.BuildCameraFeature
 
         internal static string Status()
         {
-            string text = $"Build camera: active={_active}, tool={(Player.m_localPlayer && HoldsBuildTool(Player.m_localPlayer))}, camera={_position}, body={(Player.m_localPlayer ? Player.m_localPlayer.transform.position.ToString() : "none")}";
+            string text = $"Build camera: active={_active}, tool={(Player.m_localPlayer && HoldsBuildTool(Player.m_localPlayer))}, camera={_position}, body={(Player.m_localPlayer ? Player.m_localPlayer.transform.position.ToString() : "none")}, lastEnd={_lastEnd}";
             foreach (SightEngine engine in SightEngine.Instances)
                 text += $" | Sight-Engine at {engine.transform.position}: fuel={engine.Fuel:0.00}/{MaxFuel.Value}, cores={engine.Cores}/{SightEngine.CoreSlots}, radius={engine.Radius:0.#}, inUse={Uses(engine)}";
             return text;
@@ -142,6 +143,7 @@ namespace PraetorisClient.BuildCameraFeature
             bool wasRunning = _active;
             _active = false;
             _engine = null;
+            if (wasRunning) _lastEnd = reason ?? "none";
             if (wasRunning && reason != null && Player.m_localPlayer) Player.m_localPlayer.Message(MessageHud.MessageType.Center, reason);
         }
 
@@ -282,15 +284,6 @@ namespace PraetorisClient.BuildCameraFeature
                 if (!_active || __instance != Player.m_localPlayer) return true;
                 __result = false;
                 return false;
-            }
-        }
-
-        [HarmonyPatch(typeof(Character), nameof(Character.ApplyDamage))]
-        private static class EndOnDamage
-        {
-            private static void Prefix(Character __instance, HitData hit)
-            {
-                if (__instance == Player.m_localPlayer && hit.GetTotalDamage() > 0f) Stop("Build camera ended: you took damage.");
             }
         }
     }
