@@ -26,6 +26,7 @@ namespace PraetorisClient
     [BepInDependency(EpicLootApiBridge.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("org.tristan.rcon", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(PublicBasicPickables.ProtectiveWardsGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(RuneMagicRuneStoneGuard.RuneMagicGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(ShippingPortDepartures.MwlGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(Tombstones.TombstoneAccess.GroupsGuid, BepInDependency.DependencyFlags.SoftDependency)]
 
@@ -179,6 +180,7 @@ namespace PraetorisClient
             ApplyHarmonyPatches(epicLootLoaded);
             CraftyBoxesWardGuard.TryApply(_harmony);
             PublicBasicPickables.TryApply(_harmony);
+            RuneMagicRuneStoneGuard.TryApply(_harmony);
             ShippingPortDepartures.Initialize(_harmony);
             ShippingPortRestoration.Initialize();
             ProtectedLocationNoBuild.ApplyToLoadedLocations();
