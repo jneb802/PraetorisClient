@@ -22,8 +22,8 @@ MATS = {  # name: (colour, metallic, roughness, emission strength)
     'iron_dvergr': ((0.045, 0.075, 0.055), 0.6, 0.55, 0),
     'wood_dvergr': ((0.10, 0.058, 0.028), 0.0, 0.8, 0),
     'socket_dark': ((0.008, 0.008, 0.01), 0.0, 0.9, 0),
-    'eye_glow':    ((0.45, 0.10, 1.0), 0.0, 0.4, 1.3),
-    'lens_glass':  ((0.42, 0.10, 0.95), 0.0, 0.2, 1.0),
+    'eye_glow':    ((0.26, 0.51, 1.0), 0.0, 0.4, 1.3),   # greydwarfeyemat emission, normalised
+    'lens_glass':  ((0.26, 0.51, 1.0), 0.0, 0.2, 1.0),
     'core_glow':   ((1.0, 0.22, 0.02), 0.0, 0.4, 1.5),
 }
 def make_mat(name):
@@ -48,6 +48,31 @@ def make_mat(name):
     m.diffuse_color = (*c, 1)
     return m
 for n in MATS: make_mat(n)
+
+# Vanilla atlas textures: UV boxes (u0, v0, u1, v1) that hold texture. The rest of each texture is
+# empty (white in stone_mat, black in DvergrTownPieces_Mat), so a 1 m tile projection showed white
+# blocks on the stone base and black patches on the timber in game.
+ATLAS = {
+    'stone_grey':  (0.02, 0.02, 0.71, 0.39),   # lower-left stone area of stone.png
+    'wood_dvergr': (0.01, 0.01, 0.46, 0.99),   # left plank strip of DvergrTownPieces_d.png, grain along v
+}
+ATLAS_SCALE = 0.5                               # UV units per metre inside the box
+def fit_atlas(f, uv, box):
+    """Give the face UVs inside the box. The face is projected on its own plane with its longest
+    edge along v (the wood grain), at ATLAS_SCALE or smaller if the face is large.
+    Each face gets its own offset, so neighbouring parts show different texture."""
+    u0, v0, u1, v1 = box
+    e = max(f.edges, key=lambda e: e.calc_length())
+    t = (e.verts[1].co - e.verts[0].co).normalized(); n = f.normal; bt = n.cross(t).normalized()
+    us = [l.vert.co.dot(bt) for l in f.loops]; vs = [l.vert.co.dot(t) for l in f.loops]
+    w, h = max(us) - min(us), max(vs) - min(vs)
+    s = min(ATLAS_SCALE, (u1 - u0) / max(w, 1e-6), (v1 - v0) / max(h, 1e-6))
+    c = f.calc_center_median()
+    seed = math.sin(c.x * 12.9898 + c.y * 78.233 + c.z * 37.719) * 43758.5453
+    ru, rv = seed % 1.0, (seed * 7.13) % 1.0
+    ou = u0 + ru * ((u1 - u0) - w * s); ov = v0 + rv * ((v1 - v0) - h * s)
+    for l, pu, pv in zip(f.loops, us, vs):
+        l[uv].uv = (ou + (pu - min(us)) * s, ov + (pv - min(vs)) * s)
 
 class Part:
     def __init__(self, name):
@@ -89,12 +114,14 @@ class Part:
         self.box((w, t, L), M, mat)
     def finish(self, pivot=(0, 0, 0)):
         bm = self.bm
-        bmesh.ops.triangulate(bm, faces=bm.faces[:])
         uv = bm.loops.layers.uv.new('UVMap')
         for f in bm.faces:           # box projection, 1 m = 1 UV tile
             n = f.normal; ax = max(range(3), key=lambda i: abs(n[i]))
             u, v = [(1, 2), (0, 2), (0, 1)][ax]
             for l in f.loops: l[uv].uv = (l.vert.co[u], l.vert.co[v])
+            box = ATLAS.get(self.mats[f.material_index])
+            if box: fit_atlas(f, uv, box)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])   # keeps the UVs of each face
         bmesh.ops.translate(bm, verts=bm.verts[:], vec=-Vector(pivot))
         me = bpy.data.meshes.new(self.name); bm.to_mesh(me); bm.free()
         for m in self.mats: me.materials.append(bpy.data.materials[m])
