@@ -122,6 +122,9 @@ internal static class BountyNpcMigration
 [HarmonyPatch(typeof(ZoneSystem), "Start")]
 internal static class BountyNpcMigrationStart
 {
+    // Run before other mods' postfixes: Rune_Magic's ZoneSystem.Start postfix throws
+    // on the Season 8 server, and Harmony then skips every later postfix.
+    [HarmonyPriority(Priority.First)]
     private static void Postfix(ZoneSystem __instance)
     {
         if (ZNet.instance != null && ZNet.instance.IsServer())
