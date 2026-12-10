@@ -174,6 +174,7 @@ namespace PraetorisClient
 
             CleanseMeadFeature.Initialize();
             SiegePortalTestCommand.Register();
+            Pyre.PyreBurn.Register();
             FrameTimeMonitor.Initialize();
             RpcTraceTelemetry.Initialize();
             ApplyHarmonyPatches(epicLootLoaded);
