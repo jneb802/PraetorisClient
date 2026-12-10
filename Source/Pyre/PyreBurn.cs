@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace PraetorisClient.Pyre
 {
-    // Burns every burnable building piece inside a circle, from the bottom up, for a server event.
+    // Burns every burnable building piece inside a circle, from the top down by default, for a server event.
     // Fire runs on the client that owns each fire object, so an admin client runs the burn, not the
     // dedicated server. The burn starts house fires itself and does not need the world modifier
     // "fire hazard" (global key Fire). With that key off, the fires throw no cinders, so nothing
@@ -17,9 +17,6 @@ namespace PraetorisClient.Pyre
         // A HouseFire lives 30 s (TimedDestruction). Do not light a second fire on a piece before then.
         private const float FireLifetime = 30f;
         private const float BurnThroughFireDamage = 100000f;
-        // Within 20 m of the centre, every piece within 10 m of it is inside the admin's active area
-        // (zone 64 m, active area one zone around the player's zone).
-        private const float NearDistance = 20f;
 
         private static Settings? _settings;
         private static Coroutine? _run;
@@ -39,6 +36,7 @@ namespace PraetorisClient.Pyre
             internal int FiresPerPiece = 3;
             internal int Spread;
             internal float MaxMinutes = 30f;
+            internal bool FromTop = true;
         }
 
         private sealed class PieceState
@@ -51,7 +49,7 @@ namespace PraetorisClient.Pyre
         {
             _ = new Terminal.ConsoleCommand(
                 "pyre_burn",
-                "Burn the building pieces in a circle from the bottom up (admin). Usage: pyre_burn start [radius=25] [wave=5] [fires=30] [tries=3] [spread=0] [minutes=30] [x=<x> z=<z>] | stop | status",
+                "Burn the building pieces in a circle from the top down (admin). Usage: pyre_burn start [radius=25] [wave=5] [fires=30] [tries=3] [spread=0] [minutes=30] [from=top|bottom] [x=<x> z=<z>] | stop | status",
                 Run);
         }
 
@@ -82,7 +80,7 @@ namespace PraetorisClient.Pyre
                     args.Context.AddString(Status());
                     break;
                 default:
-                    args.Context.AddString("Usage: pyre_burn start [radius=25] [wave=5] [fires=30] [tries=3] [spread=0] [minutes=30] [x=<x> z=<z>] | stop | status");
+                    args.Context.AddString("Usage: pyre_burn start [radius=25] [wave=5] [fires=30] [tries=3] [spread=0] [minutes=30] [from=top|bottom] [x=<x> z=<z>] | stop | status");
                     break;
             }
         }
@@ -100,6 +98,18 @@ namespace PraetorisClient.Pyre
             for (int index = 2; index < args.Length; index++)
             {
                 string[] pair = args[index].Split('=');
+                if (pair.Length == 2 && pair[0].ToLowerInvariant() == "from")
+                {
+                    string from = pair[1].ToLowerInvariant();
+                    if (from != "top" && from != "bottom")
+                    {
+                        return "pyre_burn: from must be top or bottom.";
+                    }
+
+                    settings.FromTop = from == "top";
+                    continue;
+                }
+
                 if (pair.Length != 2 || !float.TryParse(pair[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float value))
                 {
                     return "pyre_burn: cannot read '" + args[index] + "'. Write each option as name=value.";
@@ -144,21 +154,10 @@ namespace PraetorisClient.Pyre
             _startTime = Time.time;
             _run = PraetorisClientPlugin.Instance!.StartCoroutine(Burn());
             string message = string.Format(CultureInfo.InvariantCulture,
-                "pyre_burn: started at {0:0.0} {1:0.0} radius {2:0} m: {3} burnable pieces, {4} fires every {5:0.#} s, burn through after {6} fires, spread {7}, stop after {8:0} min.",
+                "pyre_burn: started at {0:0.0} {1:0.0} radius {2:0} m: {3} burnable pieces, {4} fires every {5:0.#} s, burn through after {6} fires, spread {7}, stop after {8:0} min, from the {9}.",
                 settings.Center.x, settings.Center.z, settings.Radius, pieces.Count, settings.FiresPerWave,
-                settings.WaveSeconds, settings.FiresPerPiece, settings.Spread, settings.MaxMinutes);
-            // A piece checks its support only when it is inside the active area of the client that owns
-            // it (WearNTear.UpdateWear). If that client is far away, burnt-away legs leave the body floating.
-            float distance = Vector3.Distance(
-                new Vector3(Player.m_localPlayer.transform.position.x, 0f, Player.m_localPlayer.transform.position.z),
-                new Vector3(settings.Center.x, 0f, settings.Center.z));
-            if (distance > NearDistance)
-            {
-                message += string.Format(CultureInfo.InvariantCulture,
-                    " Warning: you are {0:0} m from the centre. Stay within {1:0} m, or the build may float instead of falling.",
-                    distance, NearDistance);
-            }
-
+                settings.WaveSeconds, settings.FiresPerPiece, settings.Spread, settings.MaxMinutes,
+                settings.FromTop ? "top" : "bottom");
             PraetorisClientPlugin.Log.LogInfo(message);
             return message;
         }
@@ -225,12 +224,16 @@ namespace PraetorisClient.Pyre
             }
         }
 
-        // The lowest pieces burn first, so the fire climbs the build. A piece that has had its share
+        // From the top (default), the highest pieces burn first and the fire moves down the build.
+        // From the bottom the fire climbs, but the upper part does not fall when the lower part is
+        // gone: in the odin#515 test the body floated for 10 minutes. A piece that has had its share
         // of fires and still stands burns through: the iron-reinforced frame has 2000 health and a
         // house fire does not destroy it before the fire goes out.
         private static void Wave(Settings settings, List<WearNTear> pieces)
         {
-            pieces.Sort((left, right) => left.transform.position.y.CompareTo(right.transform.position.y));
+            pieces.Sort((left, right) => settings.FromTop
+                ? right.transform.position.y.CompareTo(left.transform.position.y)
+                : left.transform.position.y.CompareTo(right.transform.position.y));
             GameObject prefab = ZNetScene.instance.GetPrefab(FirePrefab);
             float now = Time.time;
             int budget = settings.FiresPerWave;
