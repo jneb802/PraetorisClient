@@ -163,7 +163,7 @@ namespace PraetorisClient
             return FormattableString.Invariant($"{trader.GetString("PortName")} (PortGUID: {trader.GetString("PortGUID")}, position x/y/z: {position.x:F1}, {position.y:F1}, {position.z:F1})");
         }
 
-        private static bool IsPortLocation(ZoneSystem.ZoneLocation? location)
+        internal static bool IsPortLocation(ZoneSystem.ZoneLocation? location)
         {
             if (location == null) return false;
             string name = location.m_prefabName;
