@@ -17,6 +17,9 @@ namespace PraetorisClient.Pyre
         // A HouseFire lives 30 s (TimedDestruction). Do not light a second fire on a piece before then.
         private const float FireLifetime = 30f;
         private const float BurnThroughFireDamage = 100000f;
+        // Within 20 m of the centre, every piece within 10 m of it is inside the admin's active area
+        // (zone 64 m, active area one zone around the player's zone).
+        private const float NearDistance = 20f;
 
         private static Settings? _settings;
         private static Coroutine? _run;
@@ -144,6 +147,18 @@ namespace PraetorisClient.Pyre
                 "pyre_burn: started at {0:0.0} {1:0.0} radius {2:0} m: {3} burnable pieces, {4} fires every {5:0.#} s, burn through after {6} fires, spread {7}, stop after {8:0} min.",
                 settings.Center.x, settings.Center.z, settings.Radius, pieces.Count, settings.FiresPerWave,
                 settings.WaveSeconds, settings.FiresPerPiece, settings.Spread, settings.MaxMinutes);
+            // A piece checks its support only when it is inside the active area of the client that owns
+            // it (WearNTear.UpdateWear). If that client is far away, burnt-away legs leave the body floating.
+            float distance = Vector3.Distance(
+                new Vector3(Player.m_localPlayer.transform.position.x, 0f, Player.m_localPlayer.transform.position.z),
+                new Vector3(settings.Center.x, 0f, settings.Center.z));
+            if (distance > NearDistance)
+            {
+                message += string.Format(CultureInfo.InvariantCulture,
+                    " Warning: you are {0:0} m from the centre. Stay within {1:0} m, or the build may float instead of falling.",
+                    distance, NearDistance);
+            }
+
             PraetorisClientPlugin.Log.LogInfo(message);
             return message;
         }
@@ -169,8 +184,9 @@ namespace PraetorisClient.Pyre
         {
             int left = _settings == null ? 0 : BurnablePieces(_settings).Count;
             return string.Format(CultureInfo.InvariantCulture,
-                "{0:0} s since start, {1} of {2} burnable pieces left, {3} fires lit, {4} pieces burned through, {5} wet pieces skipped in the last wave.",
-                Time.time - _startTime, left, _startPieces, _firesLit, _burnedThrough, _lastWet);
+                "{0:0} s since start, {1} of {2} burnable pieces left, {3} fires lit, {4} pieces burned through, {5} wet pieces skipped in the last wave. Now: {6} fires, {7} smoke, {8} item drops, {9} objects.",
+                Time.time - _startTime, left, _startPieces, _firesLit, _burnedThrough, _lastWet,
+                Fire.s_fires.Count, Smoke.GetTotalSmoke(), ItemDrop.s_instances.Count, ZDOMan.instance.NrOfObjects());
         }
 
         private static IEnumerator Burn()
@@ -193,6 +209,7 @@ namespace PraetorisClient.Pyre
                 }
 
                 Wave(settings, pieces);
+                PraetorisClientPlugin.Log.LogInfo("pyre_burn: " + Summary());
                 yield return wait;
             }
         }
