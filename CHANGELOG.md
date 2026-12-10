@@ -1,3 +1,8 @@
+## 0.1.125
+
+- Fixed wards not responding: removed the Moder room rune stone that broke Rune Magic and Protective Wards. Update the server and clients together.
+- Added the Dvergr Sight-Engine, a build camera machine made at the Black forge. Fuel it with Greydwarf eyes and add up to 3 Surtling cores for more range. Hold a build tool inside its radius and press B to build from a free camera.
+
 ## 0.1.124
 
 - Free Build Ward builders now come from one server list of Steam IDs in `BepInEx/config/FreeBuildBuilders.yml`. The server creates the file if it is missing and reloads it within 2 seconds of a change. Admins no longer edit a builder list on each ward.
