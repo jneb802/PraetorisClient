@@ -5,14 +5,17 @@ using UnityEngine;
 
 namespace PraetorisClient.MainMenu
 {
-    // Season pictures that ship inside the DLL. "Valheim" keeps the game's own 3D menu scene.
+    // Main menu backgrounds: player builds rebuilt in 3D (MenuScene), season pictures that ship inside the DLL,
+    // and "Valheim", the game's own 3D menu scene.
     internal static class MenuBackgrounds
     {
         internal const string Vanilla = "Valheim";
-        internal const string Default = "Season 8";
+        internal const string Default = "Ulf's base";
         internal const string LoadingPicture = "loading-season-8";
+        // Shown while a scene loads.
+        internal const string ScenePicture = "Season 8";
 
-        internal static readonly string[] Names = { "Season 8", "Season 7", "Season 6", "Season 5", Vanilla };
+        internal static readonly string[] Names = { "Ulf's base", "Season 8", "Season 7", "Season 6", "Season 5", Vanilla };
 
         private static readonly Dictionary<string, Texture2D?> Textures = new();
 
@@ -21,6 +24,11 @@ namespace PraetorisClient.MainMenu
             if (name == Vanilla)
             {
                 return null;
+            }
+
+            if (MenuScene.Find(name) != null)
+            {
+                name = ScenePicture;
             }
 
             string file = name.StartsWith("Season ") ? "season-" + name.Substring("Season ".Length) : name;

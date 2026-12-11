@@ -55,7 +55,7 @@
     <EmbeddedResource Include="Assets/ServerGuide/*.png">
       <LogicalName>PraetorisClient.GuideImages.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Assets/MainMenu/*.jpg">
+    <EmbeddedResource Include="Assets/MainMenu/*.jpg;Assets/MainMenu/*.scene">
       <LogicalName>PraetorisClient.MainMenu.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
     <Compile Remove="Assets/**" />
