@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using HarmonyLib;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -110,6 +111,9 @@ internal static class BountyParcelTooltip
         item.m_customData.TryGetValue(BountyInventory.OwnerKey, out string owner);
         item.m_customData.TryGetValue(BountyInventory.RewardKey, out string reward);
         __result += "\nOwner: " + System.Security.SecurityElement.Escape(owner) + "\nReward: " + reward + " Coins";
+        item.m_customData.TryGetValue(BountyInventory.ParcelKey, out string parcel);
+        BountyRecord? record = BountyService.ClientRecords.Values.FirstOrDefault(bounty => bounty.Parcel == parcel);
+        if (record != null && record.State == BountyState.InTransit) __result += "\n" + BountyUi.ReturnTime(record);
     }
 }
 

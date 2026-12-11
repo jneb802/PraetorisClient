@@ -77,10 +77,11 @@ internal static class BountyClientTransactions
                 inventory.RemoveItem(parcel);
                 return AddCoins(inventory, transaction.Coins);
             case "reclaim":
+            case "return":
                 Inventory contents = BountyInventory.Load(transaction.Items);
                 foreach (ItemDrop.ItemData item in contents.GetAllItems())
                     if (!inventory.AddItem(item.Clone())) return false;
-                return true;
+                return AddCoins(inventory, transaction.Coins);
             default: throw new InvalidOperationException("Unsupported bounty transaction.");
         }
     }

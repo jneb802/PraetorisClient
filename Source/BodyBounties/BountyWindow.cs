@@ -136,7 +136,9 @@ internal static class BountyWindow
     private static void Details(Transform panel, BountyRecord record, long player)
     {
         BountyUi.Label(panel, record.OwnerName, 420, 152, 430, 45, 28).color = BountyUi.Gold;
-        BountyUi.Label(panel, $"Reward: {record.Reward} Coins on delivery\nParcel weight: {record.Weight:0.0}\nStatus: {BountyUi.State(record)}\nDistance: {BountyUi.Distance(record):0} m\nPosted: {new DateTime(record.PostedUtc, DateTimeKind.Utc).ToLocalTime():g}", 420, 215, 430, 175, 20);
+        string status = record.State == BountyState.InTransit ? "\n" + BountyUi.ReturnTime(record)
+            : record.State == BountyState.Returned && record.Owner == player ? $"\nReclaim items and {record.Reward} Coins at an NPC." : "";
+        BountyUi.Label(panel, $"Reward: {record.Reward} Coins on delivery\nParcel weight: {record.Weight:0.0}\nStatus: {BountyUi.State(record)}{status}\nDistance: {BountyUi.Distance(record):0} m\nPosted: {new DateTime(record.PostedUtc, DateTimeKind.Utc).ToLocalTime():g}", 420, 215, 430, 175, 20);
         float y = 395;
         void Action(string name, Action action)
         { BountyUi.Button(panel, name, 420, y, 430, action); y += 48; }
@@ -144,9 +146,11 @@ internal static class BountyWindow
         if (BountyUi.Available(record) && !Game.m_noMap)
             Action("View on map", () => { Close(); BountyMapPicker.Open(new List<BountyRecord> { record }, null, DrawList); });
         if (record.State == BountyState.InTransit && record.Accepted.Contains(player)) Action("Deliver parcel", () => Send("deliver", record));
+        if (record.State == BountyState.InTransit && record.Collector == player) Action("Abandon bounty", () => Abandon(record));
         if (record.Owner == player)
         {
             if (record.State == BountyState.Delivered) Action("Reclaim contents", () => Send("reclaim", record));
+            if (record.State == BountyState.Returned) Action("Reclaim items and Coins", () => Send("reclaim", record));
             if (BountyUi.Available(record)) Action("Cancel bounty", () => Send("cancel", record));
         }
     }
@@ -164,6 +168,14 @@ internal static class BountyWindow
             Close(); BountyService.Request(new BountyMessage { Action = "collect", Id = record.Id, Fingerprint = record.Fingerprint });
         });
         BountyUi.Button(panel, "Cancel", 280, 220, 160, Close);
+    }
+
+    private static void Abandon(BountyRecord record)
+    {
+        Transform panel = Panel(650, 320, "Abandon bounty", DrawList);
+        BountyUi.Label(panel, $"Abandon {record.OwnerName}'s bounty?", 25, 80, 600, 45, 22);
+        BountyUi.Label(panel, "The bounty returns to its owner. Your parcel is removed and you get no reward.", 25, 135, 600, 70);
+        BountyUi.Button(panel, "Abandon", 25, 220, 235, () => { Send("abandon", record); DrawList(); });
     }
 
     private static void RestorePins()

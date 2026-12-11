@@ -143,8 +143,17 @@ internal static class BountyUi
         BountyState.InTransit => "In transit",
         BountyState.Collecting => "Being collected",
         BountyState.Refunding => "Refund pending",
+        BountyState.Returned => "Returned to owner",
         _ => record.State.ToString()
     };
+
+    // World time, as the server uses for the deadline.
+    internal static string ReturnTime(BountyRecord record)
+    {
+        if (record.ReturnAt == 0) return "Returns to owner if not delivered in time";
+        TimeSpan left = TimeSpan.FromSeconds(Math.Max(0, record.ReturnAt - ZNet.instance.GetTimeSeconds()));
+        return $"Returns to owner in {(int)left.TotalHours} h {left.Minutes} min";
+    }
 
     internal static bool Available(BountyRecord record) => record.State == BountyState.Posted || record.State == BountyState.Accepted;
     internal static bool CanAccept(BountyRecord record, long player) => record.Owner != player && !record.Accepted.Contains(player)
