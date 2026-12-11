@@ -148,6 +148,7 @@ namespace PraetorisClient
             BindConfig();
             BuildCameraFeature.BuildCamera.Initialize(Config);
             MainMenu.MainMenuSettings.Bind(Config);
+            MainMenu.MenuScene.RegisterCommand();
             BodyBounties.BountyFeature.Initialize();
             EndgameBetaAccess.Initialize();
             PrefabManager.OnPrefabsRegistered += BossSpawnMessageSuppression.Refresh;

@@ -38,7 +38,7 @@ namespace PraetorisClient.MainMenu
             ModpackUrl = config.Bind(Section, "ModpackUrl", "https://thunderstore.io/c/valheim/p/praetoris/Praetoris_Season_8/",
                 "Link of the How to update the modpack button.");
             Background = config.Bind(Section, "Background", MenuBackgrounds.Default,
-                new ConfigDescription("Main menu background picture.", new AcceptableValueList<string>(MenuBackgrounds.Names)));
+                new ConfigDescription("Main menu background: a player build from a past season in 3D, a season picture, or Valheim's own menu scene.", new AcceptableValueList<string>(MenuBackgrounds.Names)));
             ShowServerCard = config.Bind(Section, "ShowServerCard", true, "Show the Praetoris server card on the main menu.");
             ShowServerNews = config.Bind(Section, "ShowServerNews", true, "Show server news on the main menu.");
             JoinWithLastCharacter = config.Bind(Section, "JoinWithLastCharacter", true,
