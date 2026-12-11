@@ -7,28 +7,38 @@ using UnityEngine;
 namespace PraetorisClient.RoadTravel;
 
 /// <summary>
-/// One-way road travel from a roadside stop to a shipping port connected to it by road. The server lists the connected
-/// ports and approves each trip; More World Locations' port teleport map shows them, charges its own teleport cost and
-/// teleports the player to the port.
+/// Road travel in both directions between a road wagon and the shipping ports its road reaches. The server lists the
+/// destinations with their fares and approves each trip; More World Locations' port map shows them, takes the fare and
+/// teleports the player.
 /// </summary>
 internal static class RoadTravelService
 {
-    private const string Request = "Praetoris.RoadTravel.Request2", Response = "Praetoris.RoadTravel.Response2";
-    /// <summary>The furthest a player may stand from a stop's driver to ask for or take a trip from it.</summary>
-    private const float StopReach = 8f;
+    private const string Request = "Praetoris.RoadTravel.Request3", Response = "Praetoris.RoadTravel.Response3";
+    /// <summary>The furthest a player may stand from a wagon's driver, or from a port's trader, to ask for or take a trip.</summary>
+    private const float StopReach = 8f, PortReach = 15f;
+    private const float ScanInterval = 10f;
     internal sealed class Destination
     {
         internal ZDOID Id;
-        internal string Name = "", Route = "", Identity = "", PortGuid = "";
+        internal string Name = "", Route = "", Identity = "", Key = "";
+        internal Vector3 Position, Arrival;
+        internal long Placed;
+    }
+    private sealed class Offer
+    {
+        internal ZDOID Id;
+        internal string Identity = "";
+        internal int Fare;
     }
     private sealed class Quote
     {
         internal string Id = "";
+        internal bool FromPort;
         internal ZDOID Source;
         internal string SourceIdentity = "";
         internal ZNetPeer? Peer;
         internal float Expires;
-        internal readonly Dictionary<string, (ZDOID Id, string Identity)> Ports = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, Offer> Offers = new(StringComparer.Ordinal);
     }
     private static readonly Dictionary<long, Quote> Quotes = new();
     private static readonly Dictionary<long, float> Requests = new();
@@ -36,16 +46,20 @@ internal static class RoadTravelService
     private static float _requestDeadline;
     private static string _menu = "", _awaiting = "";
     private static Vector3 _origin;
+    private static ZDO? _fromPort;
     private static Action? _proceed;
-    private static readonly List<Destination> Entries = new();
+    private static readonly Dictionary<string, string> Names = new(StringComparer.Ordinal);
+    // Server: the wagons found by the last complete scan. They are also sent to every client, so placement can check spacing.
+    private static List<ZDO> _stops = new();
+    private static List<ZDO>? _scan;
+    private static int _scanIndex;
+    private static float _nextScan;
     internal static bool Ready => RoadTravelPiece.Enabled != null && RoadTravelPiece.Enabled.Value && RoadTravelBridge.Available && RoadTravelBridge.Ready() && ZNet.instance != null;
     internal static string Status => RoadTravelPiece.Enabled == null || !RoadTravelPiece.Enabled.Value ? "Road travel is disabled." :
         !RoadTravelBridge.Available ? RoadTravelBridge.Status : ZNet.instance == null ? "Join a world to use road travel." :
         !RoadTravelBridge.Ready() ? (ZNet.instance.IsServer() ? "The road network is unavailable. Ask a server administrator to check it." : "Waiting for the server's road network.") :
         "Road travel is available.";
     internal static string LastResult { get; private set; } = "No road travel requested.";
-    /// <summary>The ports the server offered for the last stop opened.</summary>
-    internal static IReadOnlyList<Destination> Destinations => Entries;
 
     internal static void Register(ZRoutedRpc rpc)
     {
@@ -53,25 +67,40 @@ internal static class RoadTravelService
         rpc.Register<ZPackage>(Response, OnResponse);
     }
 
-    /// <summary>Asks the server which ports are connected to the stop; the port map opens with its answer.</summary>
+    /// <summary>Wagon → port: asks the server which ports the wagon's road reaches; the port map opens with its answer.</summary>
     internal static void Open(ZDOID stop, Vector3 stopPosition)
     {
         if (!Ready) { Show(Status); return; }
-        if (_awaiting.Length > 0) { Show("A travel request is already active."); return; }
-        _menu = Guid.NewGuid().ToString("N"); _proceed = null; Entries.Clear();
+        if (!StartRequest()) return;
         _origin = stopPosition;
-        _requestDeadline = Time.unscaledTime + 15;
-        ZPackage package = new(); package.Write("list"); package.Write(_menu); package.Write(stop);
+        ZPackage package = new(); package.Write("ports"); package.Write(_menu); package.Write(stop);
         Send(package);
     }
 
+    /// <summary>Port → wagon: MWL's port map opened from a port. Asks the server which wagons that port's road reaches.</summary>
+    internal static void OnPortMapOpened(ZDO port, Vector3 position)
+    {
+        if (!Ready || !StartRequest()) { AddToMap(port, new List<(string, string, Vector3, int)>()); return; }
+        _fromPort = port;
+        ZPackage package = new(); package.Write("wagons"); package.Write(_menu); package.Write(port.m_uid);
+        Send(package);
+    }
+
+    private static bool StartRequest()
+    {
+        if (_awaiting.Length > 0) { Show("A travel request is already active."); return false; }
+        _menu = Guid.NewGuid().ToString("N"); _proceed = null; _fromPort = null; Names.Clear();
+        _requestDeadline = Time.unscaledTime + 15;
+        return true;
+    }
+
     /// <summary>The port map's confirmation: ask the server, and pay and teleport (<paramref name="proceed"/>) once it approves.</summary>
-    private static void Approve(string portGuid, Action proceed)
+    private static void Approve(string key, Action proceed)
     {
         if (_menu.Length == 0 || _awaiting.Length > 0) return;
         _awaiting = _menu; _proceed = proceed;
         _requestDeadline = Time.unscaledTime + 15;
-        ZPackage package = new(); package.Write("travel"); package.Write(_menu); package.Write(portGuid);
+        ZPackage package = new(); package.Write("travel"); package.Write(_menu); package.Write(key);
         Send(package);
     }
     private static void Send(ZPackage package)
@@ -92,6 +121,7 @@ internal static class RoadTravelService
         if (sender == ZNet.GetUID() && Player.m_localPlayer != null) { position = Player.m_localPlayer.transform.position; return true; }
         return false;
     }
+
     private static void OnRequest(long sender, ZPackage package)
     {
         if (ZNet.instance == null || !ZNet.instance.IsServer() || !RoadTravelBridge.Available ||
@@ -99,38 +129,50 @@ internal static class RoadTravelService
         try
         {
             string operation = package.ReadString();
-            if (operation == "list")
+            string nonce = package.ReadString();
+            if (nonce.Length != 32) return;
+            if (operation is "ports" or "wagons")
             {
-                string nonce = package.ReadString(); ZDOID id = package.ReadZDOID();
-                if (nonce.Length != 32 || (Requests.TryGetValue(sender, out float next) && Time.unscaledTime < next)) return;
+                ZDOID id = package.ReadZDOID();
+                if (Requests.TryGetValue(sender, out float next) && Time.unscaledTime < next) return;
                 Requests[sender] = Time.unscaledTime + 0.5f;
-                if (!TryResolveStop(id, out Destination source) || Vector3.Distance(position, Position(source)) > StopReach)
-                { Reject(sender, nonce, "Stand beside a road travel wagon."); return; }
-                Quote quote = new() { Id = nonce, Source = id, SourceIdentity = source.Identity, Peer = peer, Expires = Time.unscaledTime + 120 };
-                List<Destination> ports = ConnectedPorts(source);
-                ZPackage result = new(); result.Write("list"); result.Write(nonce); result.Write(ports.Count);
-                foreach (Destination port in ports)
+                bool fromPort = operation == "wagons";
+                Destination source;
+                if (fromPort ? !TryResolvePort(id, out source) || Utils.DistanceXZ(position, source.Position) > PortReach
+                        : !TryResolveStop(id, out source) || Vector3.Distance(position, source.Position) > StopReach)
+                { Reject(sender, nonce, fromPort ? "Stand beside the port's trader." : "Stand beside a road travel wagon."); return; }
+                if (!fromPort && Crowded(source))
+                { Reject(sender, nonce, SpacingMessage); return; }
+                Quote quote = new() { Id = nonce, FromPort = fromPort, Source = id, SourceIdentity = source.Identity, Peer = peer, Expires = Time.unscaledTime + 120 };
+                List<Destination> destinations = fromPort ? ConnectedStops(source) : ConnectedPorts(source);
+                ZPackage result = new(); result.Write(operation); result.Write(nonce); result.Write(destinations.Count);
+                foreach (Destination destination in destinations)
                 {
-                    quote.Ports[port.PortGuid] = (port.Id, port.Identity);
-                    result.Write(port.Id); result.Write(port.Name); result.Write(port.PortGuid);
+                    int fare = Fare(source, destination);
+                    quote.Offers[destination.Key] = new Offer { Id = destination.Id, Identity = destination.Identity, Fare = fare };
+                    result.Write(destination.Key); result.Write(destination.Name); result.Write(destination.Arrival); result.Write(fare);
                 }
                 Quotes[sender] = quote; Reply(sender, result); return;
             }
             if (operation == "travel")
             {
-                string nonce = package.ReadString(); string guid = package.ReadString();
+                string key = package.ReadString();
                 if (!Quotes.TryGetValue(sender, out Quote quote) || quote.Id != nonce || !ReferenceEquals(quote.Peer, peer) ||
-                    Time.unscaledTime > quote.Expires || !quote.Ports.TryGetValue(guid, out (ZDOID Id, string Identity) offered))
-                { Reject(sender, nonce, "The travel offer expired. Talk to the driver again."); return; }
+                    Time.unscaledTime > quote.Expires || !quote.Offers.TryGetValue(key, out Offer offer))
+                { Reject(sender, nonce, "The travel offer expired. Ask again."); return; }
                 Quotes.Remove(sender); // Consume the offer before replying. Repeated input cannot approve a second trip.
-                if (!TryResolveStop(quote.Source, out Destination source) || source.Identity != quote.SourceIdentity ||
-                    Vector3.Distance(position, Position(source)) > StopReach ||
-                    !TryResolvePort(offered.Id, out Destination port) || port.Identity != offered.Identity ||
-                    !RoadTravelBridge.Connected(source.Route, port.Route))
-                { Reject(sender, nonce, "The road connection or the port changed. Talk to the driver again."); return; }
-                ZPackage result = new(); result.Write("travel"); result.Write(nonce); result.Write(guid);
+                Destination source = new(), destination = new();
+                bool valid = quote.FromPort
+                    ? TryResolvePort(quote.Source, out source) && Utils.DistanceXZ(position, source.Position) <= PortReach &&
+                      TryResolveStop(offer.Id, out destination) && !Crowded(destination)
+                    : TryResolveStop(quote.Source, out source) && Vector3.Distance(position, source.Position) <= StopReach && !Crowded(source) &&
+                      TryResolvePort(offer.Id, out destination);
+                if (!valid || source.Identity != quote.SourceIdentity || destination.Identity != offer.Identity ||
+                    !RoadTravelBridge.Connected(source.Route, destination.Route) || Fare(source, destination) != offer.Fare)
+                { Reject(sender, nonce, "The road connection, the wagon or the port changed. Ask again."); return; }
+                ZPackage result = new(); result.Write("travel"); result.Write(nonce); result.Write(key);
                 Reply(sender, result);
-                PraetorisClientPlugin.Log.LogInfo("Approved road travel to " + port.Name + ".");
+                PraetorisClientPlugin.Log.LogInfo("Approved road travel from " + source.Name + " to " + destination.Name + " for " + offer.Fare + " coins.");
             }
         }
         catch (Exception e) when (e is IOException || e is ArgumentException)
@@ -140,23 +182,33 @@ internal static class RoadTravelService
     {
         ZPackage result = new(); result.Write("error"); result.Write(nonce); result.Write(message); Reply(sender, result);
     }
-    private static Vector3 Position(Destination stop) => ZDOMan.instance.GetZDO(stop.Id)?.GetPosition() ?? Vector3.positiveInfinity;
+    internal static string SpacingMessage => "Another road travel wagon stands within " + Mathf.RoundToInt(RoadTravelPiece.Spacing) + " m on this road.";
 
-    /// <summary>A built stop beside a road: its route, and its saved identity (set by the server on first use).</summary>
+    /// <summary>The fare: <c>FarePerMeter</c> for each metre between the two places, at least <c>MinimumFare</c>.</summary>
+    private static int Fare(Destination from, Destination to) =>
+        Mathf.Max(Mathf.Max(0, RoadTravelPiece.MinimumFare.Value),
+            Mathf.CeilToInt(Utils.DistanceXZ(from.Position, to.Position) * Mathf.Max(0, RoadTravelPiece.FarePerMeter.Value)));
+
+    /// <summary>A built wagon beside a road: its route, and its saved identity (set by the server on first use).</summary>
     internal static bool TryResolveStop(ZDOID id, out Destination stop)
     {
         stop = new();
-        if (!Ready || ZDOMan.instance == null || ZDOMan.instance.GetZDO(id) is not ZDO zdo) return false;
-        if (zdo.GetPrefab() != RoadTravelPiece.StopPrefab.GetStableHashCode() ||
-            !RoadTravelBridge.Find(zdo.GetPosition(), 32, out string route, out Vector3 center, out _, out float width)) return false;
-        float distance = Utils.DistanceXZ(center, zdo.GetPosition());
-        if (Mathf.Abs(distance - (width * 0.5f + Mathf.Clamp(RoadTravelPiece.Clearance.Value, 1, 4))) > 0.8f) return false;
+        return Ready && ZDOMan.instance != null && ZDOMan.instance.GetZDO(id) is ZDO zdo && TryResolveStop(zdo, out stop);
+    }
+    private static bool TryResolveStop(ZDO zdo, out Destination stop)
+    {
+        stop = new();
+        if (zdo.GetPrefab() != RoadTravelPiece.StopPrefab.GetStableHashCode() || !RoadTravelPiece.TryGetRoute(zdo.GetPosition(), out string route)) return false;
         string identity = zdo.GetString(RoadStop.IdentityKey);
         if (string.IsNullOrEmpty(identity) && ZNet.instance.IsServer())
         { identity = Guid.NewGuid().ToString("N"); zdo.Set(RoadStop.IdentityKey, identity); }
         if (!Guid.TryParse(identity, out _)) return false;
-        stop = new Destination { Id = id, Route = route, Identity = World + ":stop:" + identity,
-            Name = "Road stop (" + Mathf.RoundToInt(zdo.GetPosition().x) + ", " + Mathf.RoundToInt(zdo.GetPosition().z) + ")" };
+        Vector3 position = zdo.GetPosition();
+        // The driver faces the road; arrive between the driver and the road.
+        Vector3 arrival = position + zdo.GetRotation() * Vector3.forward * 2f + Vector3.up * 0.5f;
+        stop = new Destination { Id = zdo.m_uid, Route = route, Identity = World + ":stop:" + identity, Key = identity,
+            Position = position, Arrival = arrival, Placed = zdo.GetLong(RoadStop.PlacedKey),
+            Name = "Road travel wagon (" + Mathf.RoundToInt(position.x) + ", " + Mathf.RoundToInt(position.z) + ")" };
         return true;
     }
 
@@ -165,11 +217,10 @@ internal static class RoadTravelService
     {
         port = new();
         if (!Ready || ZDOMan.instance == null || ZDOMan.instance.GetZDO(id) is not ZDO zdo) return false;
-        string guid = zdo.GetString("PortGUID");
-        if (string.IsNullOrEmpty(guid) || !RoadTravelBridge.Location(zdo, out Vector3 location) ||
+        if (!RoadTravelBridge.Port(zdo, out string guid, out string name) || !RoadTravelBridge.Location(zdo, out Vector3 location) ||
             !RoadTravelBridge.Access(location, out string route, out _, out _, out _)) return false;
-        port = new Destination { Id = id, Route = route, PortGuid = guid, Identity = World + ":port:" + guid,
-            Name = zdo.GetString("PortName", "Shipping port") };
+        port = new Destination { Id = id, Route = route, Key = guid, Identity = World + ":port:" + guid, Name = name,
+            Position = zdo.GetPosition(), Arrival = zdo.GetPosition() };
         return true;
     }
 
@@ -178,8 +229,35 @@ internal static class RoadTravelService
         List<Destination> result = new();
         foreach (ZDO candidate in RoadTravelBridge.Ports())
             if (TryResolvePort(candidate.m_uid, out Destination port) && RoadTravelBridge.Connected(stop.Route, port.Route)) result.Add(port);
-        return result.OrderBy(d => d.Name, StringComparer.Ordinal).ThenBy(d => d.Id.ToString(), StringComparer.Ordinal).ToList();
+        return Sorted(result);
     }
+
+    private static List<Destination> ConnectedStops(Destination port)
+    {
+        List<Destination> stops = Stops();
+        return Sorted(stops.Where(stop => RoadTravelBridge.Connected(port.Route, stop.Route) && !Crowded(stop, stops)).ToList());
+    }
+    private static List<Destination> Sorted(List<Destination> list) =>
+        list.OrderBy(d => d.Name, StringComparer.Ordinal).ThenBy(d => d.Key, StringComparer.Ordinal).ToList();
+
+    /// <summary>Server: every wagon from the last scan that still resolves to a road.</summary>
+    private static List<Destination> Stops()
+    {
+        List<Destination> result = new();
+        foreach (ZDO zdo in _stops)
+            if (zdo.IsValid() && TryResolveStop(zdo, out Destination stop)) result.Add(stop);
+        return result;
+    }
+
+    /// <summary>
+    /// Server: true when an older wagon on the same road network stands closer than <c>MinimumSpacing</c>. Placement
+    /// refuses such a spot; this catches wagons placed at the same time, or before the rule existed.
+    /// </summary>
+    private static bool Crowded(Destination stop) => Crowded(stop, Stops());
+    private static bool Crowded(Destination stop, List<Destination> stops) =>
+        stops.Any(other => other.Id != stop.Id && Utils.DistanceXZ(other.Position, stop.Position) < RoadTravelPiece.Spacing &&
+            (other.Placed < stop.Placed || (other.Placed == stop.Placed && string.CompareOrdinal(other.Key, stop.Key) < 0)) &&
+            RoadTravelBridge.Connected(other.Route, stop.Route));
 
     private static void OnResponse(long sender, ZPackage package)
     {
@@ -189,32 +267,41 @@ internal static class RoadTravelService
             string operation = package.ReadString();
             string nonce = package.ReadString();
             if (nonce != _menu) return;
-            if (operation == "error") { _awaiting = ""; _proceed = null; Show(package.ReadString()); return; }
-            if (operation == "list")
+            if (operation == "error") { Cancel(); Show(package.ReadString()); return; }
+            if (operation is "ports" or "wagons")
             {
                 _requestDeadline = 0;
-                Entries.Clear(); int count = package.ReadInt();
+                int count = package.ReadInt();
                 if (count < 0 || count > 10000) return;
-                for (int i = 0; i < count; i++) Entries.Add(new Destination { Id = package.ReadZDOID(), Name = package.ReadString(), PortGuid = package.ReadString() });
+                List<(string Key, string Name, Vector3 Arrival, int Fare)> entries = new();
+                for (int i = 0; i < count; i++) entries.Add((package.ReadString(), package.ReadString(), package.ReadVector3(), package.ReadInt()));
+                foreach (var entry in entries) Names[entry.Key] = entry.Name;
                 LastResult = "Road travel destinations: " + count;
+                if (operation == "wagons") { if (_fromPort != null) AddToMap(_fromPort, entries); return; }
                 if (count == 0) { Show("No shipping port is connected to this road."); return; }
-                HashSet<string> guids = new(Entries.Select(e => e.PortGuid), StringComparer.Ordinal);
-                if (!RoadTravelBridge.OpenMap(_origin, "Road travel wagon", guids, Approve)) Show("Road travel needs the map.");
+                Dictionary<string, int> fares = entries.ToDictionary(e => e.Key, e => e.Fare, StringComparer.Ordinal);
+                if (!RoadTravelBridge.OpenMap(_origin, "Road travel wagon", fares, Approve)) Show("Road travel needs the map.");
                 return;
             }
             if (operation == "travel" && _awaiting == nonce && _proceed != null)
             {
-                string guid = package.ReadString();
+                string key = package.ReadString();
                 Action proceed = _proceed;
-                _awaiting = _menu = ""; _proceed = null;
+                Cancel();
                 proceed();
-                LastResult = "Road travel approved to " + (Entries.FirstOrDefault(e => e.PortGuid == guid)?.Name ?? guid) + ".";
+                LastResult = "Road travel approved to " + (Names.TryGetValue(key, out string name) ? name : key) + ".";
                 PraetorisClientPlugin.Log.LogInfo(LastResult);
             }
         }
         catch (Exception e) when (e is IOException || e is ArgumentException)
         { Show("Road travel response was invalid: " + e.Message); }
     }
+
+    private static void AddToMap(ZDO port, List<(string Key, string Name, Vector3 Arrival, int Fare)> entries) =>
+        RoadTravelBridge.AddDestinations(port, entries.Select(e => e.Key).ToList(), entries.Select(e => e.Name).ToList(),
+            entries.Select(e => e.Arrival).ToList(), entries.Select(e => e.Fare).ToList(), Approve);
+
+    private static void Cancel() { _awaiting = _menu = ""; _proceed = null; _fromPort = null; }
     private static string World => ZNet.instance?.GetWorldUID().ToString() ?? "";
 
     internal static void Update()
@@ -222,10 +309,26 @@ internal static class RoadTravelService
         if (!ReferenceEquals(_session, ZNet.instance))
         {
             _session = ZNet.instance;
-            Quotes.Clear(); Requests.Clear(); Entries.Clear(); _menu = _awaiting = ""; _proceed = null;
+            Quotes.Clear(); Requests.Clear(); Names.Clear(); Cancel();
+            _stops = new(); _scan = null; _nextScan = 0;
         }
         if (_awaiting.Length > 0 && Time.unscaledTime > _requestDeadline)
-        { _awaiting = _menu = ""; _proceed = null; Show("Road travel request timed out. No coins were taken."); }
+        { Cancel(); Show("Road travel request timed out. No coins were taken."); }
+        ScanStops();
+    }
+
+    // Server: finds every wagon a few hundred sectors per frame, every 10 s, and sends them to every client.
+    private static void ScanStops()
+    {
+        if (ZNet.instance == null || !ZNet.instance.IsServer() || ZDOMan.instance == null || !RoadTravelBridge.Available) return;
+        if (_scan == null)
+        {
+            if (Time.unscaledTime < _nextScan) return;
+            _scan = new(); _scanIndex = 0;
+        }
+        if (!ZDOMan.instance.GetAllZDOsWithPrefabIterative(RoadTravelPiece.StopPrefab, _scan, ref _scanIndex)) return;
+        _stops = _scan; _scan = null; _nextScan = Time.unscaledTime + ScanInterval;
+        foreach (ZDO stop in _stops) ZDOMan.instance.ForceSendZDO(stop.m_uid);
     }
 
     internal static void Show(string text)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BepInEx.Configuration;
 using HarmonyLib;
 using Jotunn.Configs;
@@ -14,9 +15,10 @@ internal static class RoadTravelPiece
     private const string BundleName = "praetorisclient";
     private const string GuideName = "Guide";
     internal static ConfigEntry<bool> Enabled = null!;
-    internal static ConfigEntry<int> Stone = null!, Wood = null!, Corewood = null!;
-    internal static ConfigEntry<float> SnapDistance = null!, Clearance = null!, MaxGroundDifference = null!;
-    private static bool slopeRefused;
+    internal static ConfigEntry<int> Stone = null!, Wood = null!, Corewood = null!, Iron = null!, MinimumFare = null!;
+    internal static ConfigEntry<float> SnapDistance = null!, Clearance = null!, MaxGroundDifference = null!, FarePerMeter = null!, MinimumSpacing = null!;
+    internal static float Spacing => Mathf.Max(0, MinimumSpacing.Value);
+    private static bool slopeRefused, spacingRefused;
     private static Player? snapPlayer;
     private static bool snapValid;
     private static Vector3 snapPosition;
@@ -28,7 +30,11 @@ internal static class RoadTravelPiece
         Enabled = config.Bind("RoadTravel", "Enabled", true, Synced("Enable road stop placement and road travel. Existing stops remain in the world when disabled."));
         Stone = config.Bind("RoadTravel", "BuildStone", 500, Synced("Road travel wagon construction cost in stone."));
         Wood = config.Bind("RoadTravel", "BuildWood", 500, Synced("Road travel wagon construction cost in wood."));
-        Corewood = config.Bind("RoadTravel", "BuildCorewood", 250, Synced("Road travel wagon construction cost in corewood, which places the wagon in the Black Forest tier."));
+        Corewood = config.Bind("RoadTravel", "BuildCorewood", 250, Synced("Road travel wagon construction cost in corewood."));
+        Iron = config.Bind("RoadTravel", "BuildIron", 20, Synced("Road travel wagon construction cost in iron, which places the wagon in the Swamp tier."));
+        FarePerMeter = config.Bind("RoadTravel", "FarePerMeter", 0.01f, Synced("Coins charged for each meter between the wagon and the port, in either direction."));
+        MinimumFare = config.Bind("RoadTravel", "MinimumFare", 5, Synced("The smallest fare for a road travel trip, in coins."));
+        MinimumSpacing = config.Bind("RoadTravel", "MinimumSpacing", 200f, Synced("Smallest distance between two road travel wagons on the same connected road network, in meters."));
         SnapDistance = config.Bind("RoadTravel", "SnapDistance", 10f, Synced("Maximum horizontal distance from the aimed point to a road centerline, in meters. Clamped to 4 through 20."));
         Clearance = config.Bind("RoadTravel", "EdgeClearance", 2f, Synced("Road stop clearance outside the road edge, in meters. Clamped to 1 through 4."));
         MaxGroundDifference = config.Bind("RoadTravel", "MaxGroundDifference", 1f, Synced("Largest ground height difference under the wagon's corners, compared with the driver's ground, in meters. Higher values allow sloped spots where the wagon floats or sinks. Clamped to 0.5 through 3."));
@@ -49,10 +55,11 @@ internal static class RoadTravelPiece
         prefab!.GetComponent<Piece>().m_canRotate = false; // The road snap sets the rotation.
         PieceManager.Instance.AddPiece(new CustomPiece(prefab, true, new PieceConfig
         {
-            Name = "Road travel wagon", Description = "Shared travel to shipping ports connected by road. Build on level ground beside a generated road. Monsters attack it; protect it with a ward.",
+            Name = "Road travel wagon", Description = "Travel between this road and the shipping ports it reaches, in both directions. Anyone can ride. Build on level ground beside a generated road.",
             PieceTable = PieceTables.Hammer, Category = PieceCategories.Misc,
             Requirements = new[] { new RequirementConfig("Stone", Math.Max(0, Stone.Value), 0, true),
-                new RequirementConfig("Wood", Math.Max(0, Wood.Value), 0, true), new RequirementConfig("RoundLog", Math.Max(0, Corewood.Value), 0, true) }
+                new RequirementConfig("Wood", Math.Max(0, Wood.Value), 0, true), new RequirementConfig("RoundLog", Math.Max(0, Corewood.Value), 0, true),
+                new RequirementConfig("Iron", Math.Max(0, Iron.Value), 0, true) }
         }));
         PieceManager.OnPiecesRegistered += FinishPrefab;
     }
@@ -63,11 +70,13 @@ internal static class RoadTravelPiece
         PieceManager.OnPiecesRegistered -= FinishPrefab;
         GameObject prefab = PrefabManager.Instance.GetPrefab(StopPrefab);
         if (prefab == null) return;
+        // Monsters do not pick the wagon as a target.
+        Piece piece = prefab.GetComponent<Piece>();
+        piece.m_primaryTarget = false; piece.m_randomTarget = false;
         int pieceLayer = LayerMask.NameToLayer("piece");
         // The vanilla wagon collider is on the Default layer; pieces must use the piece layer for building and damage.
         foreach (Collider collider in prefab.GetComponentsInChildren<Collider>(true)) collider.gameObject.layer = pieceLayer;
-        // Monsters target the wagon through StaticTarget.FindClosestPoint, which needs convex colliders. With the vanilla
-        // concave mesh they pick the wagon as a target but never find a point to attack.
+        // Convex colliders keep placement and terrain clipping checks working on the vanilla concave wagon mesh.
         foreach (MeshCollider mesh in prefab.GetComponentsInChildren<MeshCollider>(true)) mesh.convex = true;
     }
     internal static bool IsStop(Piece piece) => piece != null && Utils.GetPrefabName(piece.gameObject) == StopPrefab;
@@ -80,7 +89,7 @@ internal static class RoadTravelPiece
         {
             if (resource.m_resItem == null) continue;
             int? amount = Utils.GetPrefabName(resource.m_resItem.gameObject) switch
-            { "Stone" => Stone.Value, "Wood" => Wood.Value, "RoundLog" => Corewood.Value, _ => null };
+            { "Stone" => Stone.Value, "Wood" => Wood.Value, "RoundLog" => Corewood.Value, "Iron" => Iron.Value, _ => null };
             if (amount.HasValue) resource.m_amount = Math.Max(0, amount.Value);
         }
     }
@@ -97,9 +106,33 @@ internal static class RoadTravelPiece
         if (height < ZoneSystem.instance.m_waterLevel + 0.5f || Mathf.Abs(height - center.y) > 3f) return false;
         if (!LevelUnderWagon(position, side, direction)) { slopeRefused = true; return false; }
         // A close parallel road can occupy the chosen roadside position. Use the same projection as the server.
-        if (!RoadTravelBridge.Find(position, 32, out string closestRoute, out _, out _, out _) || closestRoute != route) return false;
+        if (!TryGetRoute(position, out string closestRoute) || closestRoute != route) return false;
+        if (NearOtherWagon(position, route)) { spacingRefused = true; return false; }
         rotation = Quaternion.LookRotation(-side);
         return true;
+    }
+
+    /// <summary>The road beside a wagon at <paramref name="position"/>: the closest road whose edge is within the largest clearance.</summary>
+    internal static bool TryGetRoute(Vector3 position, out string route) =>
+        RoadTravelBridge.Find(position, 32, out route, out Vector3 center, out _, out float width) &&
+        Utils.DistanceXZ(center, position) <= width * 0.5f + 4.8f;
+
+    // Wagons the server sent (it sends every wagon to every client), refreshed every 5 s while placing.
+    private static readonly List<ZDO> KnownWagons = new();
+    private static float knownWagonsTime = float.MinValue;
+    private static bool NearOtherWagon(Vector3 position, string route)
+    {
+        if (Spacing <= 0 || ZDOMan.instance == null) return false;
+        if (Time.unscaledTime - knownWagonsTime > 5f)
+        {
+            KnownWagons.Clear(); int index = 0;
+            while (!ZDOMan.instance.GetAllZDOsWithPrefabIterative(StopPrefab, KnownWagons, ref index)) { }
+            knownWagonsTime = Time.unscaledTime;
+        }
+        foreach (ZDO wagon in KnownWagons)
+            if (wagon.IsValid() && Utils.DistanceXZ(wagon.GetPosition(), position) < Spacing &&
+                TryGetRoute(wagon.GetPosition(), out string other) && RoadTravelBridge.Connected(route, other)) return true;
+        return false;
     }
 
     // The wagon is a rigid 10 m model behind the driver, parallel to the road. On a slope one end floats and the other
@@ -125,7 +158,7 @@ internal static class RoadTravelPiece
         private static void Postfix(Player __instance, ref bool __result, ref Vector3 point, ref Vector3 normal, ref Piece piece, ref Heightmap heightmap)
         {
             if (!IsStop(__instance.GetSelectedPiece())) return;
-            snapValid = false; slopeRefused = false;
+            snapValid = false; slopeRefused = false; spacingRefused = false;
             if (!__result) return;
             if (!Snap(point, out Vector3 target, out Quaternion rotation, out _)) return;
             if (Vector3.Distance(__instance.GetEyePoint(), target) > __instance.m_maxPlaceDistance) { __result = false; return; }
@@ -165,7 +198,8 @@ internal static class RoadTravelPiece
         {
             if (!IsStop(piece)) return true;
             string? refusal = !RoadTravelService.Ready ? RoadTravelService.Status
-                : slopeRefused ? "The wagon needs level ground beside the road. Level the ground and try again." : null;
+                : slopeRefused ? "The wagon needs level ground beside the road. Level the ground and try again."
+                : spacingRefused ? RoadTravelService.SpacingMessage : null;
             if (refusal == null) return true;
             __result = false; __instance.Message(MessageHud.MessageType.Center, refusal); return false;
         }
@@ -175,11 +209,14 @@ internal static class RoadTravelPiece
 internal sealed class RoadStop : MonoBehaviour, Hoverable, Interactable
 {
     internal const string IdentityKey = "Praetoris.RoadStop.Id1";
+    /// <summary>When the wagon was placed (world time ticks); the older of two wagons too close together keeps working.</summary>
+    internal const string PlacedKey = "Praetoris.RoadStop.Placed1";
     private void Start()
     {
         ZNetView view = GetComponentInParent<ZNetView>();
-        if (view != null && view.IsValid() && view.IsOwner() && string.IsNullOrEmpty(view.GetZDO().GetString(IdentityKey)))
-            view.GetZDO().Set(IdentityKey, Guid.NewGuid().ToString("N"));
+        if (view == null || !view.IsValid() || !view.IsOwner() || !string.IsNullOrEmpty(view.GetZDO().GetString(IdentityKey))) return;
+        view.GetZDO().Set(IdentityKey, Guid.NewGuid().ToString("N"));
+        view.GetZDO().Set(PlacedKey, ZNet.instance.GetTime().Ticks);
     }
     public float GetHoverOffset() => 0;
     public string GetHoverName() => "Road travel driver";
