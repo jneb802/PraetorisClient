@@ -59,6 +59,9 @@
     <EmbeddedResource Include="Assets/BuildCamera/praetoris_sightengine">
       <LogicalName>PraetorisClient.Assets.praetoris_sightengine</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Assets/Bundles/praetorisclient">
+      <LogicalName>PraetorisClient.Bundles.praetorisclient</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>
