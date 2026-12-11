@@ -25,7 +25,7 @@ namespace PraetorisClient.MainMenu
             ServerAddress = config.Bind(Section, "ServerAddress", "135.148.136.161:5800",
                 "Address and game port that Join Praetoris connects to.");
             ServerPassword = config.Bind(Section, "ServerPassword", "",
-                "Server password that Join Praetoris sends. When empty, the password of the same address in Azumatt.FastLink_servers.yml is used.");
+                "Server password that Join Praetoris sends. The modpack sets it.");
             StatusQueryPort = config.Bind(Section, "StatusQueryPort", 0,
                 "Steam query port for the online count. 0 uses the game port plus 1.");
             SeasonName = config.Bind(Section, "SeasonName", "Season 8", "Season name on the main menu.");

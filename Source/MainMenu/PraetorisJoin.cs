@@ -1,7 +1,4 @@
 using System;
-using System.IO;
-using System.Text.RegularExpressions;
-using BepInEx;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
@@ -104,47 +101,7 @@ namespace PraetorisClient.MainMenu
             return _subtitle;
         }
 
-        internal static string Password()
-        {
-            if (!string.IsNullOrEmpty(MainMenuSettings.ServerPassword.Value))
-            {
-                return MainMenuSettings.ServerPassword.Value;
-            }
-
-            // The modpack's FastLink list holds the Praetoris password today. Read it until the modpack sets ServerPassword.
-            string file = Path.Combine(Paths.ConfigPath, "Azumatt.FastLink_servers.yml");
-            if (!File.Exists(file))
-            {
-                return "";
-            }
-
-            ServerJoinDataDedicated praetoris = JoinData.Dedicated;
-            string address = "";
-            int port = 0;
-            foreach (string line in File.ReadAllLines(file))
-            {
-                Match match = Regex.Match(line, @"^\s+(address|port|password):\s*""?([^""]*)""?\s*$");
-                if (!match.Success)
-                {
-                    continue;
-                }
-
-                string value = match.Groups[2].Value.Trim();
-                switch (match.Groups[1].Value)
-                {
-                    case "address":
-                        address = value;
-                        break;
-                    case "port":
-                        int.TryParse(value, out port);
-                        break;
-                    case "password" when port == praetoris.m_port && string.Equals(address, praetoris.m_host, StringComparison.OrdinalIgnoreCase):
-                        return value;
-                }
-            }
-
-            return "";
-        }
+        internal static string Password() => MainMenuSettings.ServerPassword.Value;
 
         [HarmonyPatch(typeof(FejdStartup), nameof(FejdStartup.JoinServer))]
         private static class JoinServerPatch
