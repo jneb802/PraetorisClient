@@ -77,6 +77,12 @@ namespace PraetorisClient.MainMenu
             BuildCard();
             BuildNews();
             BuildSupport();
+            // SetupGui pointed the menu list at the hidden store button. Point it at Join Praetoris instead.
+            foreach (Button button in _startup.m_menuList.GetComponentsInChildren<Button>(true))
+            {
+                GuiUtils.SetNavigationRight(button, _join);
+            }
+
             ServerNews.Changed += RefreshNews;
             RefreshNews();
             Layout();
