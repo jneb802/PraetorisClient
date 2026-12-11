@@ -40,9 +40,16 @@ namespace PraetorisClient.BuildCameraFeature
             float scale = Screen.height / 1080f;
             _statusStyle ??= new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter };
             _statusStyle.fontSize = Mathf.RoundToInt(16f * scale);
-            GUI.Box(new Rect(Screen.width / 2f - 240f * scale, 45f * scale, 480f * scale, 58f * scale),
-                $"BUILD CAMERA  |  fuel {Mathf.CeilToInt(_engine!.Fuel)}  |  radius {_engine.Radius:0.#} m\n{ToggleKey.Value}: exit  |  Space / Left Ctrl: up / down", _statusStyle);
+            GUI.Box(new Rect(Screen.width / 2f - 330f * scale, 45f * scale, 660f * scale, 58f * scale),
+                $"BUILD CAMERA  |  fuel {Mathf.CeilToInt(_engine!.Fuel)}  |  radius {_engine.Radius:0.#} m  |  your body stays here\n"
+                + $"{Key("Forward")} {Key("Left")} {Key("Backward")} {Key("Right")}: move camera  |  {Key("Jump")} / {Key("Crouch")}: up / down  |  {ToggleKey.Value}: exit", _statusStyle);
         }
+
+        // The player's own binding for a game button, as the game shows it in its key hints.
+        private static string Key(string button) => ZInput.instance != null ? ZInput.instance.GetBoundKeyString(button, emptyStringOnMissing: true) : button;
+
+        // The camera moves with the same bound buttons and gamepad sticks that move the body.
+        private static bool Held(string key, string joy) => ZInput.GetButton(key) || ZInput.GetButton(joy);
 
         private static bool UiOpen => Console.IsVisible() || Menu.IsVisible() || InventoryGui.IsVisible() || StoreGui.IsVisible()
             || Minimap.IsOpen() || (Chat.instance && Chat.instance.HasFocus()) || Hud.IsPieceSelectionVisible() || Hud.InRadial();
@@ -171,15 +178,17 @@ namespace PraetorisClient.BuildCameraFeature
             if (Physics.CheckSphere(_position, 0.18f, CollisionMask, QueryTriggerInteraction.Ignore)) { Stop("Build camera ended: camera space is blocked."); return; }
             if (!UiOpen)
             {
-                Vector2 mouse = ZInput.GetMouseDelta();
+                Vector2 look = ZInput.GetMouseDelta() * 1.5f
+                    + new Vector2(ZInput.GetJoyRightStickX(), -ZInput.GetJoyRightStickY()) * 110f * Mathf.Min(dt, 0.1f);
                 Vector3 angles = _rotation.eulerAngles;
                 float pitch = angles.x > 180f ? angles.x - 360f : angles.x;
-                _rotation = Quaternion.Euler(Mathf.Clamp(pitch - mouse.y * 1.5f, -85f, 85f), angles.y + mouse.x * 1.5f, 0f);
-                Vector3 input = new Vector3((ZInput.GetKey(KeyCode.D) ? 1 : 0) - (ZInput.GetKey(KeyCode.A) ? 1 : 0),
-                    (ZInput.GetKey(KeyCode.Space) ? 1 : 0) - (ZInput.GetKey(KeyCode.LeftControl) ? 1 : 0),
-                    (ZInput.GetKey(KeyCode.W) ? 1 : 0) - (ZInput.GetKey(KeyCode.S) ? 1 : 0));
-                Vector3 delta = (_rotation * new Vector3(input.x, 0f, input.z) + Vector3.up * input.y).normalized
-                    * (ZInput.GetKey(KeyCode.LeftShift) ? 10f : 5f) * Mathf.Min(dt, 0.1f);
+                _rotation = Quaternion.Euler(Mathf.Clamp(pitch - look.y, -85f, 85f), angles.y + look.x, 0f);
+                Vector2 stick = ZInput.GetJoyLeftStick();
+                Vector3 input = new Vector3((ZInput.GetButton("Right") ? 1 : 0) - (ZInput.GetButton("Left") ? 1 : 0) + stick.x,
+                    (Held("Jump", "JoyJump") ? 1 : 0) - (Held("Crouch", "JoyCrouch") ? 1 : 0),
+                    (ZInput.GetButton("Forward") ? 1 : 0) - (ZInput.GetButton("Backward") ? 1 : 0) + stick.y);
+                Vector3 delta = Vector3.ClampMagnitude(_rotation * new Vector3(input.x, 0f, input.z) + Vector3.up * input.y, 1f)
+                    * (Held("Run", "JoyRun") ? 10f : 5f) * Mathf.Min(dt, 0.1f);
                 if (delta.sqrMagnitude > 0f)
                 {
                     if (Physics.SphereCast(_position, 0.2f, delta.normalized, out RaycastHit hit, delta.magnitude + 0.02f, CollisionMask, QueryTriggerInteraction.Ignore))
