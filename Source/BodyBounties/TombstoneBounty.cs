@@ -69,8 +69,7 @@ public sealed class TombstoneBounty : MonoBehaviour
         {
             BountyRecord? record = BountyService.ServerRecord(_view.GetZDO().m_uid.ToString());
             Ready = true;
-            Locked = record != null && (record.State == BountyState.Collecting || record.State == BountyState.InTransit ||
-                record.State == BountyState.Delivered || record.State == BountyState.Reclaimed);
+            Locked = record != null && (record.State == BountyState.Collecting || BountyService.Consumed(record.State));
             if (Locked && record!.State != BountyState.Collecting && _view.IsOwner())
             { _container.GetInventory().RemoveAll(); _container.Save(); }
         }
@@ -101,8 +100,7 @@ public sealed class TombstoneBounty : MonoBehaviour
             light.color = new Color(1f, 0.65f, 0.15f); light.range = 3f; light.intensity = 1.5f;
         }
         if (_glow != null) _glow.SetActive(active);
-        Locked = _lockBounty != "" || record != null && (record.State == BountyState.Collecting ||
-            record.State == BountyState.InTransit || record.State == BountyState.Delivered || record.State == BountyState.Reclaimed);
+        Locked = _lockBounty != "" || record != null && (record.State == BountyState.Collecting || BountyService.Consumed(record.State));
     }
 
     internal static void RefreshLoaded()

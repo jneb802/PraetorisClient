@@ -160,6 +160,17 @@ internal static class BountyService
 
     private static bool Active(BountyRecord bounty) => bounty.State != BountyState.Cancelled && bounty.State != BountyState.Reclaimed;
 
+    // The tombstone was emptied into a parcel; its contents live only in the ledger.
+    internal static bool Consumed(BountyState state) => state == BountyState.InTransit || state == BountyState.Delivered ||
+        state == BountyState.Returned || state == BountyState.Reclaimed;
+
+    private static double ReturnAt() => ZNet.instance.GetTimeSeconds() + PraetorisClientPlugin.BountyReturnHours.Value * 3600.0;
+
+    // True while a parcel still has a bounty to deliver. The server reads the ledger; a client reads the last list.
+    internal static bool InTransit(string parcel) =>
+        (ZNet.instance != null && ZNet.instance.IsServer() ? Ledger.Data.Bounties.Values : ClientRecords.Values)
+            .Any(bounty => bounty.State == BountyState.InTransit && bounty.Parcel == parcel);
+
     internal static BountyRecord? ServerRecord(string stone) => Ledger.Data.Bounties.Values.FirstOrDefault(bounty => bounty.Stone == stone && bounty.State != BountyState.Cancelled);
 
     private static void OnRequest(long sender, ZPackage package)
@@ -196,7 +207,7 @@ internal static class BountyService
                     ZDO loaded = Stone(message.Stone);
                     Require(Near(peer, loaded, 150f), "Tombstone is outside the loaded area.");
                     BountyRecord? known = ledger.Data.Bounties.Values.FirstOrDefault(bounty => bounty.Stone == message.Stone && bounty.State != BountyState.Cancelled);
-                    bool consumed = known != null && (known.State == BountyState.InTransit || known.State == BountyState.Delivered || known.State == BountyState.Reclaimed);
+                    bool consumed = known != null && Consumed(known.State);
                     Send(sender, ReplyRpc, new BountyMessage { Action = "stoneStatus", Stone = message.Stone,
                         Success = consumed, Error = known?.State == BountyState.Collecting ? "locked" : "", Records = known == null ? new List<BountyRecord>() : new List<BountyRecord> { Public(known) } });
                     return;
@@ -207,12 +218,14 @@ internal static class BountyService
                     return;
                 case "list":
                 case "join":
+                    ReturnOverdue();
                     RefreshAvailable();
                     Recover(sender, player);
                     SendList(sender, player);
                     return;
                 case "stones":
                     RequirePort(message.Port, peer);
+                    ReturnOverdue();
                     RefreshAvailable();
                     List<ZDO> stones = new List<ZDO>();
                     int index = 0;
@@ -304,14 +317,26 @@ internal static class BountyService
                     break;
                 case "deliver":
                     RequirePort(message.Port, peer);
+                    Require(record.State != BountyState.Returned, "This bounty was returned to its owner. Its parcel is void.");
                     Require(record.State == BountyState.InTransit && record.Accepted.Contains(player) && record.Owner != player,
                         "Accept this bounty and carry its parcel to deliver it.");
                     StartTransaction(sender, record, player, "deliver", record.Reward);
                     break;
                 case "reclaim":
                     RequirePort(message.Port, peer);
-                    Require(record.State == BountyState.Delivered && record.Owner == player, "These contents are not available to you.");
-                    StartTransaction(sender, record, player, "reclaim", 0);
+                    Require((record.State == BountyState.Delivered || record.State == BountyState.Returned) && record.Owner == player,
+                        "These contents are not available to you.");
+                    // A returned bounty also gives back the reserved reward, in the same inventory transaction.
+                    if (record.State == BountyState.Returned) StartTransaction(sender, record, player, "return", record.Reward);
+                    else StartTransaction(sender, record, player, "reclaim", 0);
+                    break;
+                case "abandon":
+                    Require(record.State == BountyState.InTransit && record.Collector == player,
+                        "Only the retriever who collected this parcel can abandon it.");
+                    Require(record.Pending == "", "A transaction is pending. Try again in a moment.");
+                    ledger.Commit(data => data.Bounties[record.Id].State = BountyState.Returned);
+                    Returned(record, "the retriever abandoned it");
+                    Changed();
                     break;
                 default: throw new InvalidOperationException("Unknown bounty action.");
             }
@@ -363,11 +388,41 @@ internal static class BountyService
         });
     }
 
+    // The server cannot see a parcel in a character file, a deleted item, an Obliterator or a reset zone.
+    // A deadline therefore covers every loss and abandonment: the bounty returns to its owner and the parcel
+    // becomes void. Nothing is duplicated, because the parcel holds no items; the ledger holds them.
+    // Safe to run more than once: each pass changes only InTransit bounties without a pending transaction.
+    private static void ReturnOverdue()
+    {
+        double now = ZNet.instance.GetTimeSeconds();
+        BountyRecord[] transit = Ledger.Data.Bounties.Values.Where(bounty => bounty.State == BountyState.InTransit && bounty.Pending == "").ToArray();
+        // Parcels picked up before the deadline existed start their clock now.
+        string[] unset = transit.Where(bounty => bounty.ReturnAt == 0).Select(bounty => bounty.Id).ToArray();
+        BountyRecord[] overdue = transit.Where(bounty => bounty.ReturnAt != 0 && bounty.ReturnAt <= now).ToArray();
+        if (unset.Length == 0 && overdue.Length == 0) return;
+        double deadline = ReturnAt();
+        Ledger.Commit(data =>
+        {
+            foreach (string id in unset) data.Bounties[id].ReturnAt = deadline;
+            foreach (BountyRecord bounty in overdue) data.Bounties[bounty.Id].State = BountyState.Returned;
+        });
+        foreach (BountyRecord bounty in overdue) Returned(bounty, "its parcel was not delivered in time");
+        Changed();
+    }
+
+    private static void Returned(BountyRecord bounty, string reason)
+    {
+        PraetorisClientPlugin.Log.LogInfo($"Body retrieval bounty {bounty.Id} returned to its owner: {reason}.");
+        long owner = PeerFor(bounty.Owner);
+        if (owner != 0) Send(owner, ReplyRpc, new BountyMessage { Action = "announcement",
+            Error = $"Your body retrieval bounty was returned because {reason}. Reclaim your items and {bounty.Reward} Coins at a body retrieval NPC." });
+    }
+
     private static void StartTransaction(long sender, BountyRecord bounty, long player, string kind, int coins)
     {
         Require(bounty.Pending == "", "A transaction is already pending. Reopen the bounty page to resume it.");
         BountyTransaction transaction = new BountyTransaction { Bounty = bounty.Id, Player = player, Kind = kind,
-            Coins = coins, Items = kind == "reclaim" ? bounty.Contents : "" };
+            Coins = coins, Items = kind == "reclaim" || kind == "return" ? bounty.Contents : "" };
         Ledger.Commit(data => { data.Transactions.Add(transaction.Id, transaction); data.Bounties[bounty.Id].Pending = transaction.Id;
             if (kind == "refund") data.Bounties[bounty.Id].State = BountyState.Refunding; });
         Offer(sender, transaction);
@@ -404,9 +459,10 @@ internal static class BountyService
             {
                 case "reserve": bounty.State = BountyState.Posted; break;
                 case "refund": bounty.State = BountyState.Cancelled; break;
-                case "parcel": bounty.State = BountyState.InTransit; break;
+                case "parcel": bounty.State = BountyState.InTransit; bounty.ReturnAt = ReturnAt(); break;
                 case "deliver": bounty.State = BountyState.Delivered; break;
-                case "reclaim": bounty.State = BountyState.Reclaimed; bounty.Contents = ""; break;
+                case "reclaim":
+                case "return": bounty.State = BountyState.Reclaimed; bounty.Contents = ""; break;
             }
         });
         if (transaction.Kind == "parcel")
@@ -453,7 +509,8 @@ internal static class BountyService
             Id = record.Id, Stone = record.Stone, Owner = record.Owner, OwnerName = record.OwnerName,
             X = record.X, Y = record.Y, Z = record.Z, Reward = record.Reward, Weight = record.Weight,
             PostedUtc = record.PostedUtc, State = record.State, Accepted = new HashSet<long>(record.Accepted),
-            Fingerprint = record.Fingerprint, Parcel = record.Parcel, Collector = record.Collector, Pending = record.Pending
+            Fingerprint = record.Fingerprint, Parcel = record.Parcel, Collector = record.Collector, Pending = record.Pending,
+            ReturnAt = record.ReturnAt
         };
     }
 
@@ -501,6 +558,7 @@ internal static class BountyService
                 ClientRecords.Clear();
                 foreach (BountyRecord record in message.Records) ClientRecords[record.Id] = record;
                 TombstoneBounty.RefreshLoaded();
+                BountyInventory.RemoveVoidParcels();
             }
             if (message.Action == "stoneStatus")
             {
