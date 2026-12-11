@@ -13,6 +13,10 @@ namespace PraetorisClient.MainMenu
         private const float ColumnWidth = 560f;
         private const float PanelGap = 20f;
         private const int NewsLines = 3;
+        private const float MenuTop = 426f;
+        private const float MenuRowHeight = 58f;
+        private const float MenuButtonHeight = 46f;
+        private const float MenuTextInset = 52f;
 
         private FejdStartup _startup = null!;
         private MenuKit _kit = null!;
@@ -60,17 +64,16 @@ namespace PraetorisClient.MainMenu
 
             _root = MenuKit.Stretch(mainMenu, "PraetorisMainMenu");
             _root.SetAsFirstSibling();
-            Color shade = Color.black;
-            _kit.Image(_root, "darken_blob", -300f, -180f, 1040f, 620f, shade * new Color(1f, 1f, 1f, 0.85f));
-            _kit.Image(_root, "darken_blob", -260f, 300f, 920f, 640f, shade * new Color(1f, 1f, 1f, 0.95f));
-            _kit.Image(_root, "darken_blob", -200f, 860f, 900f, 360f, shade * new Color(1f, 1f, 1f, 0.8f));
-            _kit.Image(_root, "darken_blob", -120f, 80f, 940f, 920f, shade * new Color(1f, 1f, 1f, 0.6f), new Vector2(1f, 1f));
+            _kit.Image(_root, "darken_blob", -300f, -180f, 1040f, 620f, MenuKit.Shadow(0.85f));
+            _kit.Image(_root, "darken_blob", -260f, 300f, 920f, 640f, MenuKit.Shadow(0.95f));
+            _kit.Image(_root, "darken_blob", -200f, 860f, 900f, 360f, MenuKit.Shadow(0.8f));
+            _kit.Image(_root, "darken_blob", -120f, 80f, 940f, 920f, MenuKit.Shadow(0.6f), new Vector2(1f, 1f));
 
             TextMeshProUGUI title = _kit.Label(_root, "Praetoris", MenuFont.Norse, 84f, MenuKit.Beige, 96f, 84f, 700f, 90f);
             title.characterSpacing = 4f;
             title.enableWordWrapping = false;
             _season = _kit.Label(_root, MainMenuSettings.SeasonName.Value, MenuFont.Serif, 20f, MenuKit.Text, 96f, 178f, 400f, 30f);
-            _kit.Image(_root, "BraidLineHorisontalMedium", 60f, 396f, 420f, 17f, MenuKit.Hex("ff8e00"));
+            _kit.Image(_root, "BraidLineHorisontalMedium", 60f, MenuTop - 30f, 420f, 17f, MenuKit.Hex("ff8e00"));
             PlaceMenuList();
             PlaceVersion();
 
@@ -101,7 +104,7 @@ namespace PraetorisClient.MainMenu
             _backgroundFitter = pictureRect.gameObject.AddComponent<AspectRatioFitter>();
             _backgroundFitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
             _backgroundDim = MenuKit.Stretch(holder, "Dim").gameObject.AddComponent<Image>();
-            _backgroundDim.color = new Color(0f, 0f, 0f, 0.46f);
+            _backgroundDim.color = MenuKit.Shadow(0.46f);
             _backgroundDim.raycastTarget = false;
         }
 
@@ -112,6 +115,8 @@ namespace PraetorisClient.MainMenu
             _startup.m_changeLog.SetActive(false);
             _startup.m_showChangelogButton.SetActive(false);
             _startup.m_changeLogNotice.SetActive(false);
+            _startup.m_showEulaButton.SetActive(false);
+            _startup.m_showLogButton.SetActive(false);
             foreach (Transform child in mainMenu)
             {
                 if (child.name.IndexOf("logo", System.StringComparison.OrdinalIgnoreCase) >= 0)
@@ -123,34 +128,41 @@ namespace PraetorisClient.MainMenu
 
         private void PlaceMenuList()
         {
+            // The vanilla list carries its own ornament and shadow. The design uses the ornament and blobs above instead.
             RectTransform list = (RectTransform)_startup.m_menuList.transform;
-            MenuKit.Place(list, 96f, 426f, 400f, list.rect.height);
-            if (list.GetComponent<VerticalLayoutGroup>() is VerticalLayoutGroup layout)
+            foreach (string decoration in new[] { "ornament", "darken" })
             {
-                layout.childAlignment = TextAnchor.UpperLeft;
+                list.Find(decoration)?.gameObject.SetActive(false);
             }
 
-            foreach (Button button in list.GetComponentsInChildren<Button>(true))
+            // Each entry has a 37 px knot and a 15 px gap left of its text, so the list starts 52 px left of the text column.
+            MenuKit.Place(list, 96f - MenuTextInset, MenuTop, 452f, 480f);
+            RectTransform entries = list.Find("MenuEntries") as RectTransform ?? list;
+            entries.anchorMin = Vector2.zero;
+            entries.anchorMax = Vector2.one;
+            entries.offsetMin = entries.offsetMax = Vector2.zero;
+            if (entries.GetComponent<VerticalLayoutGroup>() is VerticalLayoutGroup layout)
+            {
+                layout.childAlignment = TextAnchor.UpperLeft;
+                layout.padding = new RectOffset(0, 0, 0, 0);
+                layout.spacing = MenuRowHeight - MenuButtonHeight;
+            }
+
+            foreach (Button button in entries.GetComponentsInChildren<Button>(true))
             {
                 foreach (TMP_Text text in button.GetComponentsInChildren<TMP_Text>(true))
                 {
-                    text.alignment = TextAlignmentOptions.MidlineLeft;
+                    text.fontSize = 40f;
                 }
             }
         }
 
         private void PlaceVersion()
         {
-            TMP_Text version = _startup.m_versionLabel;
-            version.text = "Valheim " + global::Version.GetVersionString() + " · PraetorisClient " + PraetorisClientPlugin.TraceModVersion;
-            version.fontSize = 13f;
-            version.color = Color.white;
-            version.alignment = TextAlignmentOptions.BottomLeft;
-            RectTransform rect = version.rectTransform;
-            rect.SetParent(_root, false);
-            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
-            rect.anchoredPosition = new Vector2(96f, 40f);
-            rect.sizeDelta = new Vector2(800f, 20f);
+            _startup.m_versionLabel.gameObject.SetActive(false);
+            string text = "Valheim " + global::Version.CurrentVersion + " · PraetorisClient " + PraetorisClientPlugin.TraceModVersion;
+            _kit.Label(_root, text, MenuFont.Sans, 13f, Color.white, 96f, 40f, 800f, 20f,
+                TextAlignmentOptions.BottomLeft, Vector2.zero).enableWordWrapping = false;
         }
 
         private void BuildCard()

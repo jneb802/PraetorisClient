@@ -25,7 +25,7 @@ namespace PraetorisClient.MainMenu
             RectTransform root = MenuKit.Stretch(menu.CanvasRoot, "PraetorisDialog " + title);
             root.SetAsLastSibling();
             Image dim = root.gameObject.AddComponent<Image>();
-            dim.color = new Color(0f, 0f, 0f, 0.46f);
+            dim.color = MenuKit.Shadow(0.46f);
             MenuDialog dialog = root.gameObject.AddComponent<MenuDialog>();
             dialog._kit = menu.Kit;
 
@@ -41,7 +41,7 @@ namespace PraetorisClient.MainMenu
 
             RectTransform list = MenuKit.Rect(panel, "List", 56f, listTop, ListWidth, listHeight);
             Image sunk = list.gameObject.AddComponent<Image>();
-            sunk.color = new Color(0f, 0f, 0f, 0.56f);
+            sunk.color = MenuKit.Shadow(0.56f);
             list.gameObject.AddComponent<RectMask2D>();
             RectTransform content = MenuKit.Rect(list, "Content", 24f, 16f, ListWidth - 48f, 0f);
             VerticalLayoutGroup layout = content.gameObject.AddComponent<VerticalLayoutGroup>();

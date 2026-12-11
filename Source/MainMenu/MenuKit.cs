@@ -218,6 +218,14 @@ namespace PraetorisClient.MainMenu
             tooltip.m_text = text;
         }
 
+        // The game blends UI in linear colour space, so a black overlay darkens less than the same alpha in the design.
+        // This alpha gives the darkening that the design alpha gives in sRGB.
+        internal static Color Shadow(float designAlpha)
+        {
+            float alpha = QualitySettings.activeColorSpace == ColorSpace.Linear ? 1f - Mathf.Pow(1f - designAlpha, 2.2f) : designAlpha;
+            return new Color(0f, 0f, 0f, alpha);
+        }
+
         internal static Color Hex(string hex)
         {
             ColorUtility.TryParseHtmlString("#" + hex, out Color color);

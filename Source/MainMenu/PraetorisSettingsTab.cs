@@ -70,7 +70,7 @@ namespace PraetorisClient.MainMenu
             Row(kit, page, "Main menu background", 50f, 46f);
             kit.Button(page, "<", 350f, 50f, 46f, 46f, 28f, false, () => Step(-1));
             Image well = MenuKit.Rect(page, "Value", 400f, 58f, 180f, 30f).gameObject.AddComponent<Image>();
-            well.color = new Color(0f, 0f, 0f, 0.47f);
+            well.color = MenuKit.Shadow(0.47f);
             well.raycastTarget = false;
             _backgroundName = kit.Label(page, "", MenuFont.Sans, 16f, Color.white, 400f, 58f, 180f, 30f, TextAlignmentOptions.Center);
             kit.Button(page, ">", 584f, 50f, 46f, 46f, 28f, false, () => Step(1));
