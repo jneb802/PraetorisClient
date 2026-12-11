@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
-using UnityEngine.PostProcessing;
+using UnityStandardAssets.ImageEffects;
 
 namespace PraetorisClient.MainMenu
 {
@@ -70,8 +70,13 @@ namespace PraetorisClient.MainMenu
         private Transform? _vanillaGame;
         private Transform? _vanillaSaves;
         private Transform? _vanillaPreview;
-        private PostProcessingProfile? _postProfile;
-        private DepthOfFieldModel.Settings _vanillaFocus;
+        private readonly Dictionary<string, string?> _snowPaths = new();
+        private static readonly int SnowLevel = Shader.PropertyToID("_SnowLevel");
+        private MenuSceneLight? _light;
+        private DepthOfField? _focus;
+        private CameraEffects? _cameraEffects;
+        private bool _vanillaAutoFocus;
+        private float _vanillaFocalLength;
 
         internal static MenuScene? Current { get; private set; }
         internal bool Ready { get; private set; }
@@ -172,6 +177,7 @@ namespace PraetorisClient.MainMenu
 
                 GameObject copy = Instantiate(template, item.Position, item.Rotation, _sceneRoot);
                 copy.transform.localScale = Vector3.Scale(template.transform.localScale, item.Scale);
+                ShowSnow(copy, name, item.Snow);
                 placed++;
                 if (i % ObjectsPerFrame == 0)
                 {
@@ -180,6 +186,7 @@ namespace PraetorisClient.MainMenu
             }
 
             PlaceSpots();
+            _light = MenuSceneLight.Apply(_startup.m_mainCamera.GetComponent<Camera>(), transform);
             Ready = true;
             PraetorisClientPlugin.Log.LogInfo($"Main menu scene {_definition.Name}: {placed} objects, {missing} left out " +
                 $"({string.Join(", ", missingNames.OrderBy(n => n).Take(40))}), {Time.realtimeSinceStartup - started:0.0} s");
@@ -269,6 +276,8 @@ namespace PraetorisClient.MainMenu
             // Awake does not run under the inactive template root, so no game component starts before it is removed.
             template = Instantiate(prefab, _templateRoot, false);
             template.name = name;
+            WearNTear? wear = template.GetComponent<WearNTear>();
+            _snowPaths[name] = wear != null && wear.m_snow != null ? PathFrom(template.transform, wear.m_snow.transform) : null;
             ShowFinishedState(template);
             StripToVisuals(template);
             return _templates[name] = template;
@@ -283,6 +292,9 @@ namespace PraetorisClient.MainMenu
                 SetActive(wear.m_broken, false);
                 SetActive(wear.m_wet, false);
                 SetActive(wear.m_new, true);
+                SetActive(wear.m_snow?.gameObject, false);
+                SetActive(wear.m_snowWorn?.gameObject, false);
+                SetActive(wear.m_snowBroken?.gameObject, false);
             }
 
             foreach (Fireplace fire in copy.GetComponentsInChildren<Fireplace>(true))
@@ -295,6 +307,40 @@ namespace PraetorisClient.MainMenu
                 SetActive(fire.m_fullObject, true);
                 SetActive(fire.m_playerBaseObject, false);
             }
+        }
+
+        // Snow on a piece, as saved in the season: WearNTear shows its snow mesh above 0.25 buildup and sets _SnowLevel.
+        private void ShowSnow(GameObject copy, string name, float buildup)
+        {
+            if (buildup <= 0.25f || !_snowPaths.TryGetValue(name, out string? path) || path == null)
+            {
+                return;
+            }
+
+            Transform? snow = copy.transform.Find(path);
+            if (snow == null)
+            {
+                return;
+            }
+
+            snow.gameObject.SetActive(true);
+            MaterialPropertyBlock block = new();
+            block.SetFloat(SnowLevel, Mathf.Clamp01(Utils.Remap(buildup, 0.25f, 1f, 0f, 1f)));
+            foreach (Renderer renderer in copy.GetComponentsInChildren<Renderer>())
+            {
+                renderer.SetPropertyBlock(block);
+            }
+        }
+
+        private static string PathFrom(Transform root, Transform child)
+        {
+            List<string> names = new();
+            for (Transform? t = child; t != null && t != root; t = t.parent)
+            {
+                names.Insert(0, t.name);
+            }
+
+            return string.Join("/", names);
         }
 
         private static void SetActive(GameObject? target, bool active)
@@ -388,29 +434,33 @@ namespace PraetorisClient.MainMenu
             MovePlayer();
         }
 
-        // The menu camera blurs what is not at its focus distance. Keep the player in focus as the camera moves.
-        private void Update()
+        // The menu camera's depth of field focuses on the player, also while the camera glides to the character screen.
+        private void LateUpdate()
         {
             if (!Ready || _startup.m_playerInstance == null)
             {
                 return;
             }
 
-            if (_postProfile == null)
+            _light?.Update();
+            if (_focus == null)
             {
-                PostProcessingBehaviour? behaviour = _startup.m_mainCamera.GetComponent<PostProcessingBehaviour>();
-                if (behaviour == null || behaviour.profile == null)
+                _focus = _startup.m_mainCamera.GetComponent<DepthOfField>();
+                _cameraEffects = _startup.m_mainCamera.GetComponent<CameraEffects>();
+                if (_focus == null)
                 {
                     return;
                 }
 
-                _postProfile = behaviour.profile;
-                _vanillaFocus = _postProfile.depthOfField.settings;
+                _vanillaFocalLength = _focus.focalLength;
+                if (_cameraEffects != null)
+                {
+                    _vanillaAutoFocus = _cameraEffects.m_dofAutoFocus;
+                    _cameraEffects.m_dofAutoFocus = false;
+                }
             }
 
-            DepthOfFieldModel.Settings focus = _postProfile.depthOfField.settings;
-            focus.focusDistance = Vector3.Distance(_startup.m_mainCamera.transform.position, _startup.m_playerInstance.transform.position + Vector3.up * 1.2f);
-            _postProfile.depthOfField.settings = focus;
+            _focus.focalLength = Vector3.Distance(_startup.m_mainCamera.transform.position, _startup.m_playerInstance.transform.position + Vector3.up * 1.2f);
         }
 
         internal void MovePlayer()
@@ -499,17 +549,22 @@ namespace PraetorisClient.MainMenu
                 }
             }
 
+            _light?.Restore();
+            if (_focus != null)
+            {
+                _focus.focalLength = _vanillaFocalLength;
+            }
+
+            if (_cameraEffects != null)
+            {
+                _cameraEffects.m_dofAutoFocus = _vanillaAutoFocus;
+            }
+
             WorldGenerator.Initialize(World.GetMenuWorld());
         }
 
         private void OnDestroy()
         {
-            // The post-processing profile is a shared asset, so its focus goes back to the vanilla value.
-            if (_postProfile != null)
-            {
-                _postProfile.depthOfField.settings = _vanillaFocus;
-            }
-
             // TerrainComp keeps a static list that outlives the start scene.
             foreach (TerrainComp edit in _terrainEdits)
             {

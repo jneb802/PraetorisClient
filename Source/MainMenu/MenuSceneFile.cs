@@ -9,10 +9,10 @@ namespace PraetorisClient.MainMenu
 {
     // One player build exported from a season save by Odin's menu_scene.py: objects, their int values and the terrain edits.
     // Format (gzip, little endian): "PMSC", version, id, seed name, world gen version, centre,
-    // prefab names, objects (name index, position, euler rotation, scale, ints), terrain zones (position, height edits, paint edits).
+    // prefab names, objects (name index, position, euler rotation, scale, snow buildup, ints), terrain zones (position, height edits, paint edits).
     internal sealed class MenuSceneFile
     {
-        private const int Version = 1;
+        private const int Version = 2;
 
         internal string Id = "";
         internal string SeedName = "";
@@ -28,6 +28,7 @@ namespace PraetorisClient.MainMenu
             internal Vector3 Position;
             internal Quaternion Rotation;
             internal Vector3 Scale;
+            internal float Snow;
             internal Dictionary<int, int>? Ints;
         }
 
@@ -78,6 +79,7 @@ namespace PraetorisClient.MainMenu
                     Position = ReadVector(reader),
                     Rotation = Quaternion.Euler(ReadVector(reader)),
                     Scale = ReadVector(reader),
+                    Snow = reader.ReadSingle(),
                 };
                 int ints = reader.ReadInt32();
                 if (ints > 0)
