@@ -62,6 +62,7 @@ namespace PraetorisClient
         internal static ConfigEntry<bool> NetworkMetricHttpUploadPreferred = null!;
         internal static ConfigEntry<bool> SuppressEnvironmentDamageText = null!;
         internal static ConfigEntry<bool> SuppressBossSpawnMessages = null!;
+        internal static ConfigEntry<float> BountyReturnHours = null!;
         internal static ConfigEntry<bool> FrameMetricsEnabled = null!;
         internal static ConfigEntry<float> FrameMetricsSummaryIntervalSeconds = null!;
         internal static ConfigEntry<float> FrameMetricsLongFrameThresholdMs = null!;
@@ -338,6 +339,9 @@ namespace PraetorisClient
             SuppressBossSpawnMessages = Config.Bind("BossMessages", "SuppressBossSpawnMessages", true,
                 new ConfigDescription("Hides boss spawn and awakening center-screen messages, including Eikthyr and the Elder. The server controls this setting for connected clients. Boss death messages, offering feedback, and ordinary raid messages remain visible. Disable on the server to restore normal messages. Changes apply without a restart.", null,
                     new ConfigurationManagerAttributes { IsAdminOnly = true, CustomDrawer = BossSpawnMessageConfig.Draw }));
+            BountyReturnHours = Config.Bind("BodyBounties", "ReturnAfterHours", 24f,
+                new ConfigDescription("Server-only. Hours of world time after pickup before an undelivered body retrieval bounty returns to its owner. Valheim world time runs only while at least one player is online. The owner then reclaims the items and the reserved Coins at a bounty NPC, and the retriever's parcel is void. Applies to parcels picked up after a change.",
+                    new AcceptableValueRange<float>(0.01f, 720f)));
             FrameMetricsEnabled = Config.Bind("FrameMetrics", "Enabled", true, "Writes client frame-time summaries to BepInEx/logs/PraetorisClient/FrameMetrics.");
             FrameMetricsSummaryIntervalSeconds = Config.Bind("FrameMetrics", "SummaryIntervalSeconds", 30f, "Seconds per frame metrics summary window.");
             FrameMetricsLongFrameThresholdMs = Config.Bind("FrameMetrics", "LongFrameThresholdMs", 150f, "Frame duration counted as a long frame.");

@@ -5,7 +5,7 @@ using Newtonsoft.Json;
 
 namespace PraetorisClient.BodyBounties;
 
-internal enum BountyState { Reserving, Posted, Accepted, Collecting, InTransit, Delivered, Reclaimed, Cancelled, Refunding }
+internal enum BountyState { Reserving, Posted, Accepted, Collecting, InTransit, Delivered, Reclaimed, Cancelled, Refunding, Returned }
 
 internal sealed class BountyRecord
 {
@@ -26,6 +26,8 @@ internal sealed class BountyRecord
     public string Parcel = Guid.NewGuid().ToString("N");
     public long Collector;
     public string Pending = "";
+    // World time in seconds when an InTransit bounty returns to its owner. Zero until the server sets it.
+    public double ReturnAt;
 }
 
 internal sealed class BountyTransaction

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Security.Cryptography;
 using HarmonyLib;
 using UnityEngine;
@@ -60,6 +61,29 @@ internal static class BountyInventory
     internal static bool IsParcel(ItemDrop.ItemData item) =>
         item.m_dropPrefab != null && item.m_dropPrefab.name == ParcelPrefab && item.m_customData.ContainsKey(ParcelKey);
 
+    // A bounty that was returned or closed makes its parcel void. The server refuses to deliver it;
+    // remove it from the local player's inventory so the weight does not stay. Parcels of unknown bounties stay.
+    internal static void RemoveVoidParcels()
+    {
+        Player player = Player.m_localPlayer;
+        if (player == null) return;
+        Inventory inventory = player.GetInventory();
+        foreach (ItemDrop.ItemData item in inventory.GetAllItems().Where(IsParcel).ToList())
+        {
+            BountyRecord? record = BountyService.ClientRecords.Values.FirstOrDefault(bounty => bounty.Parcel == item.m_customData[ParcelKey]);
+            if (record == null || (record.State != BountyState.Returned && record.State != BountyState.Reclaimed && record.State != BountyState.Delivered)) continue;
+            inventory.RemoveItem(item);
+            player.Message(MessageHud.MessageType.Center, $"The bounty for {record.OwnerName}'s tombstone is closed. Its parcel was removed.");
+        }
+    }
+}
+
+// A parcel on the ground must not despawn while its bounty waits for delivery.
+[HarmonyPatch(typeof(ItemDrop), "TimedDestruction")]
+internal static class BountyParcelDespawn
+{
+    private static bool Prefix(ItemDrop __instance) => !BountyInventory.IsParcel(__instance.m_itemData) ||
+        !BountyService.InTransit(__instance.m_itemData.m_customData[BountyInventory.ParcelKey]);
 }
 
 // Inventory.Load can reconstruct ItemData without instantiating an ItemDrop.
