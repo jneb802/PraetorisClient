@@ -27,7 +27,7 @@ namespace PraetorisClient.BuildCameraFeature
             MaxFuel = Bind(config, "MaxFuel", 20, "Number of Greydwarf eyes the Sight-Engine holds.", new AcceptableValueRange<int>(1, 500));
             SecondsPerEye = Bind(config, "SecondsPerEye", 60f, "Seconds of build camera use that one Greydwarf eye gives to one player. The machine burns fuel only while a player uses the build camera.", new AcceptableValueRange<float>(1f, 3600f));
             ToggleKey = config.Bind("BuildCamera", "ToggleKey", new KeyboardShortcut(KeyCode.B), new ConfigDescription(
-                "Local client hotkey to toggle the build camera. Hold a build tool inside the radius of a Sight-Engine that has fuel. WASD moves; Space rises; Left Ctrl lowers; Shift moves faster.",
+                "Local client hotkey to toggle the build camera. Hold a build tool inside the radius of a Sight-Engine that has fuel. The movement, jump, crouch and run controls (keyboard bindings or gamepad sticks) move the camera; the body stays in place.",
                 null, new ConfigurationManagerAttributes { IsAdminOnly = false }));
             PrefabManager.OnVanillaPrefabsAvailable += RegisterContent;
             new Terminal.ConsoleCommand("buildcamera", "Toggle the build camera. Options: status | ring [seconds] | goto <x> <y> <z> | look <x> <y> <z>", args =>
