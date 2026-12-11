@@ -110,6 +110,8 @@ namespace PraetorisClient.MainMenu
             float x, float y, float width, float height, TextAlignmentOptions alignment = TextAlignmentOptions.TopLeft, Vector2? anchor = null)
         {
             RectTransform rect = Rect(parent, "Text", x, y, width, height, anchor);
+            // The label wakes up only after its font is set. Otherwise TextMesh Pro looks for its default font and logs a warning.
+            rect.gameObject.SetActive(false);
             TextMeshProUGUI label = rect.gameObject.AddComponent<TextMeshProUGUI>();
             if (_fonts.TryGetValue(font, out (TMP_FontAsset Font, Material Material) face))
             {
@@ -125,6 +127,7 @@ namespace PraetorisClient.MainMenu
             label.overflowMode = TextOverflowModes.Overflow;
             label.raycastTarget = false;
             label.richText = true;
+            rect.gameObject.SetActive(true);
             return label;
         }
 

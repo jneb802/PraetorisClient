@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
 using TMPro;
@@ -26,7 +27,8 @@ namespace PraetorisClient.MainMenu
 
         internal static void Add(Settings settings, PraetorisMainMenu menu)
         {
-            TabHandler tabs = settings.GetComponentInChildren<TabHandler>(true);
+            // Pages hold their own TabHandlers too. The Settings tab row is the one Settings keeps.
+            TabHandler tabs = settings.m_tabHandler;
             TabHandler.Tab last = tabs.m_tabs.Last(tab => tab.m_button != null && tab.m_page != null);
             Toggle? toggleTemplate = settings.GetComponentsInChildren<Toggle>(true).FirstOrDefault();
             if (toggleTemplate == null)
@@ -44,12 +46,9 @@ namespace PraetorisClient.MainMenu
                 text.text = "Praetoris";
             }
 
-            RectTransform lastButton = (RectTransform)last.m_button.transform;
-            if (tabButton.transform.parent.GetComponent<LayoutGroup>() == null)
-            {
-                RectTransform rect = (RectTransform)tabButton.transform;
-                rect.anchoredPosition = lastButton.anchoredPosition + new Vector2(lastButton.rect.width + 6f, 0f);
-            }
+            List<Button> buttons = tabs.m_tabs.Where(tab => tab.m_button != null).Select(tab => tab.m_button).ToList();
+            buttons.Add(tabButton);
+            PlaceTabButtons((RectTransform)tabButton.transform.parent, buttons);
 
             RectTransform lastPage = last.m_page;
             RectTransform page = MenuKit.Rect(lastPage.parent, "Praetoris", 0f, 0f, 0f, 0f);
@@ -62,6 +61,28 @@ namespace PraetorisClient.MainMenu
             PraetorisSettingsTab tab = page.gameObject.AddComponent<PraetorisSettingsTab>();
             tab.Build(menu.Kit, toggleTemplate);
             tabs.m_tabs.Add(new TabHandler.Tab { m_button = tabButton, m_page = page });
+            settings.SetAvailableTabs();
+            tab.Initialize();
+        }
+
+        // The game's tab buttons fill the row. Seven buttons share the same width, so every tab stays readable.
+        private static void PlaceTabButtons(RectTransform row, List<Button> buttons)
+        {
+            if (row.GetComponent<LayoutGroup>() != null)
+            {
+                return;
+            }
+
+            const float gap = 6f;
+            float width = (row.rect.width - gap * (buttons.Count - 1)) / buttons.Count;
+            for (int index = 0; index < buttons.Count; index++)
+            {
+                RectTransform rect = (RectTransform)buttons[index].transform;
+                rect.anchorMin = rect.anchorMax = new Vector2(0f, 0.5f);
+                rect.pivot = new Vector2(0f, 0.5f);
+                rect.anchoredPosition = new Vector2(index * (width + gap), 0f);
+                rect.sizeDelta = new Vector2(width, rect.rect.height);
+            }
         }
 
         private void Build(MenuKit kit, Toggle template)
@@ -140,16 +161,18 @@ namespace PraetorisClient.MainMenu
             PraetorisMainMenu.Instance?.Layout();
             okActionCompletedCallback();
         }
+    }
 
-        [HarmonyPatch(typeof(Settings), nameof(Settings.Awake))]
-        private static class SettingsAwakePatch
+    // Settings is built when its button is pressed. The tab is added after the game set up its own tabs.
+    [HarmonyPatch(typeof(FejdStartup), nameof(FejdStartup.OnButtonSettings))]
+    internal static class SettingsTabPatch
+    {
+        private static void Postfix(FejdStartup __instance)
         {
-            private static void Prefix(Settings __instance)
+            if (PraetorisMainMenu.Instance != null && __instance.m_settingsPopup != null &&
+                __instance.m_settingsPopup.GetComponent<Settings>() is Settings settings)
             {
-                if (PraetorisMainMenu.Instance != null)
-                {
-                    Add(__instance, PraetorisMainMenu.Instance);
-                }
+                PraetorisSettingsTab.Add(settings, PraetorisMainMenu.Instance);
             }
         }
     }

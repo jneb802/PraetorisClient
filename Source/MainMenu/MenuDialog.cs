@@ -133,7 +133,15 @@ namespace PraetorisClient.MainMenu
         {
             ["Version Mismatches"] = "Version mismatches",
             ["Missing Required Mods"] = "Missing required mods",
-            ["Non-Allowed Mods"] = "Mods that are not allowed"
+            ["Non-Allowed Mods"] = "Mods that are not allowed",
+            ["Admin-Only Mods (not permitted)"] = "Mods only admins may use",
+            ["Admin-Only Mods (require admin)"] = "Mods only admins may use",
+            ["Modified Mod Files"] = "Changed mod files",
+            ["Unverifiable Mod Files"] = "Mod files the server cannot check",
+            ["Mods The Server Has Not Pinned (server misconfiguration)"] = "Mods the server has not set up",
+            ["Non-Allowed BepInEx Patchers"] = "Patchers that are not allowed",
+            ["Modified BepInEx Patcher Files"] = "Changed patcher files",
+            ["Unverifiable BepInEx Patcher Files"] = "Patcher files the server cannot check"
         };
 
         internal static bool TryShow(PraetorisMainMenu menu)
@@ -191,14 +199,27 @@ namespace PraetorisClient.MainMenu
             return groups.Where(group => group.Item2.Count > 0).ToList();
         }
 
-        // Jotunn opens its compatibility window with the same list. The Praetoris window replaces it while it is open.
+        // Jotunn opens its compatibility window with the same list. The Praetoris window hides it while it is open.
+        // Jotunn still fills the window over the next frame, so it is only removed when the Praetoris window closes.
         private sealed class JotunnWindowHider : MonoBehaviour
         {
+            private GameObject? _window;
+
             private void Update()
             {
-                if (Jotunn.Managers.GUIManager.CustomGUIFront?.transform.Find("CompatibilityWindow(Clone)") is Transform window)
+                if (Jotunn.Managers.GUIManager.CustomGUIFront?.transform.Find("CompatibilityWindow(Clone)") is Transform window &&
+                    window.gameObject.activeSelf)
                 {
-                    Destroy(window.gameObject);
+                    window.gameObject.SetActive(false);
+                    _window = window.gameObject;
+                }
+            }
+
+            private void OnDestroy()
+            {
+                if (_window != null)
+                {
+                    Destroy(_window);
                 }
             }
         }
