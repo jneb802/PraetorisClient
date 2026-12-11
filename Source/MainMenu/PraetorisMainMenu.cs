@@ -289,8 +289,20 @@ namespace PraetorisClient.MainMenu
                 }
             }
 
+            MenuScene.Definition? scene = MenuScene.Find(choice);
+            if (scene != null)
+            {
+                MenuScene.Show(_startup, scene);
+            }
+            else
+            {
+                MenuScene.Hide();
+            }
+
+            // The picture covers the 3D scene until the scene is built, and on every screen when the choice is a picture.
+            bool sceneReady = scene != null && MenuScene.Current != null && MenuScene.Current.Ready;
             bool menuScreen = _startup.m_mainMenu.activeInHierarchy || _startup.m_creditsPanel.activeInHierarchy || Settings.instance != null;
-            bool shown = _background.texture != null && menuScreen && !CinematicsManager.IsStartedPlaying();
+            bool shown = _background.texture != null && !sceneReady && (menuScreen || scene != null) && !CinematicsManager.IsStartedPlaying();
             _background.transform.parent.gameObject.SetActive(shown);
             _backgroundDim.enabled = !_startup.m_mainMenu.activeInHierarchy;
         }
