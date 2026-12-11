@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
+using UnityEngine.PostProcessing;
 
 namespace PraetorisClient.MainMenu
 {
@@ -32,12 +33,13 @@ namespace PraetorisClient.MainMenu
             {
                 Name = "Ulf's base",
                 File = "s8-ulf-base-1",
-                Player = new Vector3(1238.5f, 0f, 9912f),
-                PlayerYaw = 200f,
-                Camera = new Vector3(1235.5f, 1.6f, 9904.5f),
-                CameraLook = new Vector3(1243f, 3.5f, 9925f),
-                CharacterCamera = new Vector3(1237.6f, 1.3f, 9909.2f),
-                CharacterLook = new Vector3(1238.9f, 1.0f, 9912f),
+                // An open spot south of the main hall: the player faces the camera with the hall behind.
+                Player = new Vector3(1241.5f, 0f, 9896f),
+                PlayerYaw = 188f,
+                Camera = new Vector3(1240f, 2.2f, 9886f),
+                CameraLook = new Vector3(1242.5f, 4.5f, 9917f),
+                CharacterCamera = new Vector3(1240.8f, 1.6f, 9891.5f),
+                CharacterLook = new Vector3(1241.5f, 1.1f, 9896f),
             },
         };
 
@@ -68,6 +70,8 @@ namespace PraetorisClient.MainMenu
         private Transform? _vanillaGame;
         private Transform? _vanillaSaves;
         private Transform? _vanillaPreview;
+        private PostProcessingProfile? _postProfile;
+        private DepthOfFieldModel.Settings _vanillaFocus;
 
         internal static MenuScene? Current { get; private set; }
         internal bool Ready { get; private set; }
@@ -384,6 +388,31 @@ namespace PraetorisClient.MainMenu
             MovePlayer();
         }
 
+        // The menu camera blurs what is not at its focus distance. Keep the player in focus as the camera moves.
+        private void Update()
+        {
+            if (!Ready || _startup.m_playerInstance == null)
+            {
+                return;
+            }
+
+            if (_postProfile == null)
+            {
+                PostProcessingBehaviour? behaviour = _startup.m_mainCamera.GetComponent<PostProcessingBehaviour>();
+                if (behaviour == null || behaviour.profile == null)
+                {
+                    return;
+                }
+
+                _postProfile = behaviour.profile;
+                _vanillaFocus = _postProfile.depthOfField.settings;
+            }
+
+            DepthOfFieldModel.Settings focus = _postProfile.depthOfField.settings;
+            focus.focusDistance = Vector3.Distance(_startup.m_mainCamera.transform.position, _startup.m_playerInstance.transform.position + Vector3.up * 1.2f);
+            _postProfile.depthOfField.settings = focus;
+        }
+
         internal void MovePlayer()
         {
             if (_startup.m_playerInstance != null && _previewPoint != null)
@@ -447,7 +476,10 @@ namespace PraetorisClient.MainMenu
         internal string Describe() =>
             $"{_definition.Name}: player {Format(_definition.Player)} yaw {_definition.PlayerYaw:0}, " +
             $"camera {Format(_definition.Camera)} look {Format(_definition.CameraLook)}, " +
-            $"character {Format(_definition.CharacterCamera)} look {Format(_definition.CharacterLook)}";
+            $"character {Format(_definition.CharacterCamera)} look {Format(_definition.CharacterLook)}; " +
+            $"ground under player {Ground(new Vector3(_definition.Player.x, 0f, _definition.Player.z)).y:0.0}, " +
+            $"under camera {Ground(new Vector3(_definition.Camera.x, 0f, _definition.Camera.z)).y:0.0}; " +
+            $"player shown at {(_startup.m_playerInstance != null ? Format(_startup.m_playerInstance.transform.position) : "none")}";
 
         private static string Format(Vector3 v) => $"{v.x:0.0} {v.y:0.0} {v.z:0.0}";
 
@@ -472,6 +504,12 @@ namespace PraetorisClient.MainMenu
 
         private void OnDestroy()
         {
+            // The post-processing profile is a shared asset, so its focus goes back to the vanilla value.
+            if (_postProfile != null)
+            {
+                _postProfile.depthOfField.settings = _vanillaFocus;
+            }
+
             // TerrainComp keeps a static list that outlives the start scene.
             foreach (TerrainComp edit in _terrainEdits)
             {
@@ -522,7 +560,8 @@ namespace PraetorisClient.MainMenu
                 {
                     if (path.EndsWith(".prefab") || path.EndsWith(".mat"))
                     {
-                        string key = Path.GetFileName(path);
+                        // Some bundles list paths in their original case.
+                        string key = Path.GetFileName(path).ToLowerInvariant();
                         if (!_assets.ContainsKey(key))
                         {
                             _assets[key] = (bundle, path);
