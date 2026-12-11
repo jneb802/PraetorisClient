@@ -1,3 +1,10 @@
+## 0.1.126
+
+- New Praetoris main menu. It shows the server card with the player count, server news, and a Join Praetoris button that joins with your last character. Also adds a Praetoris tab in Settings and a Praetoris section in the credits.
+- Body bounty parcels can no longer get stuck. If a parcel is lost or not delivered within 24 hours, the bounty returns to its owner, who can reclaim the items and Coins at a bounty NPC. The 24 hours only count while players are online. The retriever can also abandon a bounty. Dropped parcels no longer despawn while the bounty is in transit.
+- Fixed the Sight-Engine build camera not moving for players who rebound their movement keys or play with a controller. The camera now uses your own movement keys and the gamepad sticks. Your body stays where it is while the camera moves.
+- Updated Valheim Endgame to 1.7.1. The Elder Ascendant no longer stretches when he moves. Uber Yagluth's platform attack now raises stone columns out of the floor instead of floating rocks, and they sink back down at the end so he no longer drops 5 m. Bonemass's rock wave rocks also sink instead of vanishing.
+
 ## 0.1.125
 
 - Fixed wards not responding: removed the Moder room rune stone that broke Rune Magic and Protective Wards. Update the server and clients together.
