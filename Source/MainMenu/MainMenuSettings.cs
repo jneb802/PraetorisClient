@@ -1,0 +1,48 @@
+using BepInEx.Configuration;
+
+namespace PraetorisClient.MainMenu
+{
+    internal static class MainMenuSettings
+    {
+        private const string Section = "Main menu";
+
+        internal static ConfigEntry<string> ServerAddress = null!;
+        internal static ConfigEntry<string> ServerPassword = null!;
+        internal static ConfigEntry<int> StatusQueryPort = null!;
+        internal static ConfigEntry<string> SeasonName = null!;
+        internal static ConfigEntry<string> NewsUrl = null!;
+        internal static ConfigEntry<string> NewsChannelUrl = null!;
+        internal static ConfigEntry<string> PatreonUrl = null!;
+        internal static ConfigEntry<string> DiscordUrl = null!;
+        internal static ConfigEntry<string> ModpackUrl = null!;
+        internal static ConfigEntry<string> Background = null!;
+        internal static ConfigEntry<bool> ShowServerCard = null!;
+        internal static ConfigEntry<bool> ShowServerNews = null!;
+        internal static ConfigEntry<bool> JoinWithLastCharacter = null!;
+
+        internal static void Bind(ConfigFile config)
+        {
+            ServerAddress = config.Bind(Section, "ServerAddress", "135.148.136.161:5800",
+                "Address and game port that Join Praetoris connects to.");
+            ServerPassword = config.Bind(Section, "ServerPassword", "",
+                "Server password that Join Praetoris sends. The modpack sets it.");
+            StatusQueryPort = config.Bind(Section, "StatusQueryPort", 0,
+                "Steam query port for the online count. 0 uses the game port plus 1.");
+            SeasonName = config.Bind(Section, "SeasonName", "Season 8", "Season name on the main menu.");
+            NewsUrl = config.Bind(Section, "NewsUrl", "https://raw.githubusercontent.com/jneb802/PraetorisClient/main/news.json",
+                "Web address of the server news file.");
+            NewsChannelUrl = config.Bind(Section, "NewsChannelUrl", "https://discord.com/channels/1289659443780255902/1484794663654391932",
+                "Discord channel that the full news list links to.");
+            PatreonUrl = config.Bind(Section, "PatreonUrl", "https://www.patreon.com/cw/warpalicious", "Support me on Patreon link.");
+            DiscordUrl = config.Bind(Section, "DiscordUrl", "https://discord.gg/uDAqcBExzb", "Join the Discord link.");
+            ModpackUrl = config.Bind(Section, "ModpackUrl", "https://thunderstore.io/c/valheim/p/praetoris/Praetoris_Season_8/",
+                "Link of the How to update the modpack button.");
+            Background = config.Bind(Section, "Background", MenuBackgrounds.Default,
+                new ConfigDescription("Main menu background picture.", new AcceptableValueList<string>(MenuBackgrounds.Names)));
+            ShowServerCard = config.Bind(Section, "ShowServerCard", true, "Show the Praetoris server card on the main menu.");
+            ShowServerNews = config.Bind(Section, "ShowServerNews", true, "Show server news on the main menu.");
+            JoinWithLastCharacter = config.Bind(Section, "JoinWithLastCharacter", true,
+                "When true, Join Praetoris joins at once with the last character. When false, it opens Select Character first.");
+        }
+    }
+}

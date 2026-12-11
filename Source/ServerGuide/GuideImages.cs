@@ -16,10 +16,6 @@ namespace PraetorisClient.ServerGuideFeature
             .ToDictionary(name => name.Substring(Prefix.Length), name => name, StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, Sprite> Sprites = new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<string> Failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // Unity 6 also exposes a Span overload unavailable to this net481 plugin.
-        private static readonly Func<Texture2D, byte[], bool, bool> LoadPng =
-            (Func<Texture2D, byte[], bool, bool>)Delegate.CreateDelegate(typeof(Func<Texture2D, byte[], bool, bool>),
-                typeof(ImageConversion).GetMethod("LoadImage", new[] { typeof(Texture2D), typeof(byte[]), typeof(bool) }));
 
         internal static int Count => Names.Count;
 
@@ -44,7 +40,7 @@ namespace PraetorisClient.ServerGuideFeature
             using MemoryStream data = new MemoryStream();
             stream.CopyTo(data);
             Texture2D texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!LoadPng(texture, data.ToArray(), true))
+            if (!ImageLoading.LoadImage(texture, data.ToArray(), true))
             {
                 UnityEngine.Object.Destroy(texture);
                 Failed.Add(name);
