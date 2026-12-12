@@ -1,3 +1,5 @@
+using System.IO;
+using BepInEx;
 using BepInEx.Configuration;
 
 namespace PraetorisClient.MainMenu
@@ -7,7 +9,6 @@ namespace PraetorisClient.MainMenu
         private const string Section = "Main menu";
 
         internal static ConfigEntry<string> ServerAddress = null!;
-        internal static ConfigEntry<string> ServerPassword = null!;
         internal static ConfigEntry<int> StatusQueryPort = null!;
         internal static ConfigEntry<string> SeasonName = null!;
         internal static ConfigEntry<string> NewsUrl = null!;
@@ -20,12 +21,14 @@ namespace PraetorisClient.MainMenu
         internal static ConfigEntry<bool> ShowServerNews = null!;
         internal static ConfigEntry<bool> JoinWithLastCharacter = null!;
 
+        // The join password has its own file, so the modpack can ship it without replacing the player's other settings.
+        internal const string ServerJoinFileName = "warpalicious.PraetorisClient.ServerJoin.cfg";
+        internal static ConfigEntry<string> ServerPassword = null!;
+
         internal static void Bind(ConfigFile config)
         {
             ServerAddress = config.Bind(Section, "ServerAddress", "135.148.136.161:5800",
                 "Address and game port that Join Praetoris connects to.");
-            ServerPassword = config.Bind(Section, "ServerPassword", "",
-                "Server password that Join Praetoris sends. The modpack sets it.");
             StatusQueryPort = config.Bind(Section, "StatusQueryPort", 0,
                 "Steam query port for the online count. 0 uses the game port plus 1.");
             SeasonName = config.Bind(Section, "SeasonName", "Season 8", "Season name on the main menu.");
@@ -43,6 +46,10 @@ namespace PraetorisClient.MainMenu
             ShowServerNews = config.Bind(Section, "ShowServerNews", true, "Show server news on the main menu.");
             JoinWithLastCharacter = config.Bind(Section, "JoinWithLastCharacter", true,
                 "When true, Join Praetoris joins at once with the last character. When false, it opens Select Character first.");
+
+            ConfigFile serverJoin = new(Path.Combine(Paths.ConfigPath, ServerJoinFileName), true);
+            ServerPassword = serverJoin.Bind("Server join", "Password", "",
+                "Server password that Join Praetoris sends. The modpack installs this file.");
         }
     }
 }

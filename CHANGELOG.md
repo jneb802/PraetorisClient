@@ -1,3 +1,7 @@
+## 0.1.127
+
+- Join Praetoris no longer asks for the server password. The password is in its own file, `BepInEx/config/warpalicious.PraetorisClient.ServerJoin.cfg`, which the Praetoris modpack installs. The Main menu ServerPassword setting moved to that file.
+
 ## 0.1.126
 
 - New Praetoris main menu. It shows the server card with the player count, server news, and a Join Praetoris button that joins with your last character. Also adds a Praetoris tab in Settings and a Praetoris section in the credits.
