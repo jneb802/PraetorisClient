@@ -17,7 +17,6 @@ namespace PraetorisClient.BuildCameraFeature
         private static Vector3 _position;
         private static Vector3 _bodyPosition;
         private static Quaternion _rotation;
-        private static float _health;
         private static string _lastEnd = "none";
         private static float _burnTimer;
         private static GUIStyle? _statusStyle;
@@ -69,7 +68,6 @@ namespace PraetorisClient.BuildCameraFeature
                 string? reason = EndReason(player);
                 if (reason != null) { Stop(reason); return; }
             }
-            _health = player.GetHealth();
             if (ToggleKey.Value.IsDown() && !UiOpen)
             {
                 if (_active) { Stop("Build camera ended."); return; }
@@ -93,7 +91,6 @@ namespace PraetorisClient.BuildCameraFeature
             if (player.IsDead() || player.IsTeleporting() || player.InCutscene() || player.IsAttached()) return "Build camera ended.";
             if (!PrivateArea.CheckAccess(_engine.transform.position, flash: false)) return "Build camera ended: no access to the Sight-Engine.";
             if (Vector3.Distance(player.transform.position, _bodyPosition) > 0.5f) return "Build camera ended: your body moved.";
-            if (player.GetHealth() < _health) return "Build camera ended: you took damage.";
             if (!WithinLimits(_position)) return "Build camera ended: outside the radius of the Sight-Engine.";
             return null;
         }
@@ -131,7 +128,6 @@ namespace PraetorisClient.BuildCameraFeature
             _position = GameCamera.instance.transform.position;
             _rotation = GameCamera.instance.transform.rotation;
             _bodyPosition = player.transform.position;
-            _health = player.GetHealth();
             _burnTimer = 0f;
             if (!WithinLimits(_position) || Physics.CheckSphere(_position, 0.2f, CollisionMask, QueryTriggerInteraction.Ignore))
             {
@@ -267,6 +263,19 @@ namespace PraetorisClient.BuildCameraFeature
                 string helper = __originalMethod.Name == "RemovePiece" ? nameof(RemoveDistance) : nameof(BuildDistance);
                 codes[reachIndex].operand = AccessTools.Method(typeof(BuildCamera), helper);
                 return codes;
+            }
+        }
+
+        // Only a real hit ends the camera. Food decay also lowers health at full health,
+        // because the game clamps health down to the falling max health; that is not damage.
+        [HarmonyPatch(typeof(Character), nameof(Character.ApplyDamage))]
+        private static class EndOnDamage
+        {
+            private static void Prefix(Character __instance, out float __state) => __state = __instance.GetHealth();
+
+            private static void Postfix(Character __instance, float __state)
+            {
+                if (_active && __instance == Player.m_localPlayer && __instance.GetHealth() < __state) Stop("Build camera ended: you took damage.");
             }
         }
 
