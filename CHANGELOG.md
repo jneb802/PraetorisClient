@@ -1,6 +1,6 @@
 ## 0.1.127
 
-- Join Praetoris no longer asks for the server password. The password is in its own file, `BepInEx/config/warpalicious.PraetorisClient.ServerJoin.cfg`, which this package installs. The Main menu ServerPassword setting moved to that file.
+- Join Praetoris no longer asks for the server password. The password is in its own file, `BepInEx/config/warpalicious.PraetorisClient.ServerJoin.cfg`, which the Praetoris modpack installs. The Main menu ServerPassword setting moved to that file.
 
 ## 0.1.126
 

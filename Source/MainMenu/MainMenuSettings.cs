@@ -49,7 +49,7 @@ namespace PraetorisClient.MainMenu
 
             ConfigFile serverJoin = new(Path.Combine(Paths.ConfigPath, ServerJoinFileName), true);
             ServerPassword = serverJoin.Bind("Server join", "Password", "",
-                "Server password that Join Praetoris sends. The PraetorisClient package installs this file.");
+                "Server password that Join Praetoris sends. The modpack installs this file.");
         }
     }
 }
