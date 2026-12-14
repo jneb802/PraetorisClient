@@ -218,6 +218,14 @@ namespace PraetorisClient.BuildCameraFeature
                 MoveCamera(__instance, dt);
                 return !_active;
             }
+
+            // Postfixes run even when the prefix skips the game method. Camera mods such as
+            // FirstPersonMode set the camera transform in a postfix, so set it again last.
+            [HarmonyPriority(Priority.Last)]
+            private static void Postfix(GameCamera __instance)
+            {
+                if (_active) __instance.transform.SetPositionAndRotation(_position, _rotation);
+            }
         }
 
         [HarmonyPatch(typeof(Player), nameof(Player.SetControls))]
