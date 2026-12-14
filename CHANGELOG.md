@@ -1,3 +1,8 @@
+## 0.1.128
+
+- Fixed the Sight-Engine build camera ending with "you took damage" when you took no damage. Food wearing off at full health lowered your health a little each second, and the camera counted that as damage. This happened most with Endgame foods. Real hits still end the camera.
+- Fixed the build camera view not moving with your movement keys when First Person Mode is installed. The view now follows the build camera for players who use that mod.
+
 ## 0.1.127
 
 - Join Praetoris no longer asks for the server password. The password is in its own file, `BepInEx/config/warpalicious.PraetorisClient.ServerJoin.cfg`, which the Praetoris modpack installs. The Main menu ServerPassword setting moved to that file.
