@@ -73,10 +73,10 @@ namespace PraetorisClient.MainMenu
         private readonly Dictionary<string, string?> _snowPaths = new();
         private static readonly int SnowLevel = Shader.PropertyToID("_SnowLevel");
         private MenuSceneLight? _light;
-        private DepthOfField? _focus;
+        private DepthOfField? _depthOfField;
         private CameraEffects? _cameraEffects;
-        private bool _vanillaAutoFocus;
-        private float _vanillaFocalLength;
+        private bool _vanillaDepthOfField;
+        private bool _vanillaForceDof;
 
         internal static MenuScene? Current { get; private set; }
         internal bool Ready { get; private set; }
@@ -434,33 +434,41 @@ namespace PraetorisClient.MainMenu
             MovePlayer();
         }
 
-        // The menu camera's depth of field focuses on the player, also while the camera glides to the character screen.
         private void LateUpdate()
         {
-            if (!Ready || _startup.m_playerInstance == null)
+            if (!Ready)
             {
                 return;
             }
 
             _light?.Update();
-            if (_focus == null)
+            TurnOffDepthOfField();
+        }
+
+        // The menu camera's depth of field focuses on the vanilla menu's character spot (its focalTransform), about 10 km
+        // from the scene and behind the camera, so it blurs the whole picture. The camera forces it on even when the
+        // Depth of Field setting is off. The scene is shown without it. Set every frame, because a change of graphics
+        // settings at the menu turns it on again.
+        private void TurnOffDepthOfField()
+        {
+            if (_depthOfField == null)
             {
-                _focus = _startup.m_mainCamera.GetComponent<DepthOfField>();
+                _depthOfField = _startup.m_mainCamera.GetComponent<DepthOfField>();
                 _cameraEffects = _startup.m_mainCamera.GetComponent<CameraEffects>();
-                if (_focus == null)
+                if (_depthOfField == null)
                 {
                     return;
                 }
 
-                _vanillaFocalLength = _focus.focalLength;
+                _vanillaDepthOfField = _depthOfField.enabled;
                 if (_cameraEffects != null)
                 {
-                    _vanillaAutoFocus = _cameraEffects.m_dofAutoFocus;
-                    _cameraEffects.m_dofAutoFocus = false;
+                    _vanillaForceDof = _cameraEffects.m_forceDof;
+                    _cameraEffects.m_forceDof = false;
                 }
             }
 
-            _focus.focalLength = Vector3.Distance(_startup.m_mainCamera.transform.position, _startup.m_playerInstance.transform.position + Vector3.up * 1.2f);
+            _depthOfField.enabled = false;
         }
 
         internal void MovePlayer()
@@ -550,14 +558,14 @@ namespace PraetorisClient.MainMenu
             }
 
             _light?.Restore();
-            if (_focus != null)
+            if (_depthOfField != null)
             {
-                _focus.focalLength = _vanillaFocalLength;
+                _depthOfField.enabled = _vanillaDepthOfField;
             }
 
             if (_cameraEffects != null)
             {
-                _cameraEffects.m_dofAutoFocus = _vanillaAutoFocus;
+                _cameraEffects.m_forceDof = _vanillaForceDof;
             }
 
             WorldGenerator.Initialize(World.GetMenuWorld());
