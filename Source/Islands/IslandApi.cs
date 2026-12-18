@@ -83,6 +83,19 @@ namespace PraetorisClient.Islands
         /// <summary>Starts the build on a worker thread if it has not started for the current world.</summary>
         internal static void StartInBackground() => Begin(true);
 
+        /// <summary>The map if its build has finished; never waits. For per-frame callers such as the minimap label.</summary>
+        internal static IslandMap? GetIfReady()
+        {
+            WorldGenerator? world = WorldGenerator.instance;
+            Task<IslandMap?>? build;
+            lock (Gate)
+            {
+                build = ReferenceEquals(_world, world) ? _build : null;
+            }
+
+            return build != null && build.Status == TaskStatus.RanToCompletion ? build.Result : null;
+        }
+
         internal static IslandMap? Get()
         {
             Task<IslandMap?>? build = Begin(false);
@@ -136,7 +149,7 @@ namespace PraetorisClient.Islands
                 clock.Stop();
                 long after = GC.GetTotalMemory(false);
                 int grid = map.Size;
-                long peak = (long)grid * grid * (1 + 4 + 4 + 2);
+                long peak = (long)grid * grid * (4 + 4 + 4 + 2);
                 PraetorisClientPlugin.Log.LogInfo(
                     $"Island detection: {map.Islands.Count} islands on a {grid}x{grid} grid of {map.CellSize:F0} m cells " +
                     $"in {clock.ElapsedMilliseconds} ms (seed {world.m_world.m_seed}, thread {(Task.CurrentId.HasValue ? "worker" : "main")}); " +
@@ -151,19 +164,17 @@ namespace PraetorisClient.Islands
         }
 
         /// <summary>
-        /// Land is any cell whose biome is not Ocean (rivers do not split land: they are cut after the biome is chosen).
-        /// The Ashlands and Deep North return their own biome over the sea, and the game lowers all land to the sea
-        /// within 400 m of their borders, so there land is the terrain height above the water level.
+        /// Water shallower than this is land: the dark shore and marsh that the game map draws next to an island.
         /// </summary>
-        private static bool IsLand(WorldGenerator world, float x, float z, float waterLevel)
-        {
-            Heightmap.Biome biome = world.GetBiome(x, z);
-            if (biome == Heightmap.Biome.Ocean) return false;
-            bool nearBorder = world.CreateAshlandsGap(x, z) < 1.0 || WorldGenerator.CreateDeepNorthGap(x, z) < 1.0;
-            if (biome == Heightmap.Biome.AshLands || biome == Heightmap.Biome.DeepNorth || nearBorder)
-                return world.GetHeight(x, z) > waterLevel;
-            return true;
-        }
+        private const float ShoreDepth = 2f;
+
+        /// <summary>
+        /// A cell is land when the generated terrain is above the water level, or under less than
+        /// <see cref="ShoreDepth"/> m of water. This is what the game map shows as land. The terrain height includes
+        /// rivers and the sea that the game cuts at the Ashlands and Deep North borders.
+        /// </summary>
+        private static bool IsLand(WorldGenerator world, float x, float z, float waterLevel) =>
+            world.GetHeight(x, z) > waterLevel - ShoreDepth;
     }
 
     [HarmonyPatch(typeof(WorldGenerator), nameof(WorldGenerator.Initialize))]

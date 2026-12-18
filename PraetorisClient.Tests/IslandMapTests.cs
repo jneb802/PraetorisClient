@@ -69,21 +69,56 @@ namespace PraetorisClient.Tests
         }
 
         [Fact]
-        public void TouchingCornersDoNotJoinIslands()
+        public void TwoCellsOfWaterDoNotSplitAnIsland()
         {
-            // Two 3x3 squares that meet only at one corner.
+            // Two 5x5 squares with two 32 m columns of water between them (a river under 64 m wide).
             bool Land(float x, float z) =>
-                (x >= 0f && x <= 64f && z >= 0f && z <= 64f) || (x >= 96f && x <= 160f && z >= 96f && z <= 160f);
-            IslandMap map = IslandMap.Build(Land, 1, Cell, 500f);
+                z >= 0f && z <= 128f && ((x >= 0f && x <= 128f) || (x >= 224f && x <= 352f));
+            IslandMap map = IslandMap.Build(Land, 1, Cell, 1000f);
+
+            Assert.Single(map.Islands);
+            Assert.True(map.TryGetIsland(176f, 64f, out _, 0f));
+        }
+
+        [Fact]
+        public void ThreeCellsOfWaterSeparateIslands()
+        {
+            bool Land(float x, float z) =>
+                z >= 0f && z <= 128f && ((x >= 0f && x <= 128f) || (x >= 256f && x <= 384f));
+            IslandMap map = IslandMap.Build(Land, 1, Cell, 1000f);
 
             Assert.Equal(2, map.Islands.Count);
+            Assert.Equal(25, map.Islands[0].CellCount);
+        }
+
+        [Fact]
+        public void LakesBelongToTheirIsland()
+        {
+            // A ring of land 640 m across with a lake 320 m across in the middle.
+            bool Land(float x, float z) => InCircle(x, z, 0f, 0f, 320f) && !InCircle(x, z, 0f, 0f, 160f);
+            IslandMap map = IslandMap.Build(Land, 1, Cell, 1000f);
+
+            Assert.Single(map.Islands);
+            Assert.True(map.TryGetIsland(0f, 0f, out _, 0f));
+        }
+
+        [Fact]
+        public void LandmassesUnderSixteenCellsAreSkipped()
+        {
+            bool Land(float x, float z) =>
+                (x >= 0f && x <= 96f && z >= 0f && z <= 96f) || (x >= 400f && x <= 480f && z >= 0f && z <= 64f);
+            IslandMap map = IslandMap.Build(Land, 1, Cell, 1000f);
+
+            Assert.Single(map.Islands);
+            Assert.Equal(16, map.Islands[0].CellCount);
+            Assert.False(map.TryGetIsland(448f, 32f, out _, 0f));
         }
 
         [Fact]
         public void NamesAreStableForTheSameWorld()
         {
-            IslandMap first = IslandMap.Build(ManyIslands(40), 777, Cell, 4000f);
-            IslandMap second = IslandMap.Build(ManyIslands(40), 777, Cell, 4000f);
+            IslandMap first = IslandMap.Build(ManyIslands(40), 777, Cell, 8000f);
+            IslandMap second = IslandMap.Build(ManyIslands(40), 777, Cell, 8000f);
 
             Assert.Equal(first.Islands.Select(i => i.Name), second.Islands.Select(i => i.Name));
         }
@@ -91,8 +126,8 @@ namespace PraetorisClient.Tests
         [Fact]
         public void NamesChangeWithTheSeed()
         {
-            IslandMap first = IslandMap.Build(ManyIslands(40), 1, Cell, 4000f);
-            IslandMap second = IslandMap.Build(ManyIslands(40), 2, Cell, 4000f);
+            IslandMap first = IslandMap.Build(ManyIslands(40), 1, Cell, 8000f);
+            IslandMap second = IslandMap.Build(ManyIslands(40), 2, Cell, 8000f);
 
             Assert.NotEqual(first.Islands.Select(i => i.Name), second.Islands.Select(i => i.Name));
         }
@@ -101,7 +136,7 @@ namespace PraetorisClient.Tests
         public void NamesAreUniqueEvenWhenTheWordListRunsOut()
         {
             // 30 x 30 = 900 islands, more than the 576 word pairs.
-            IslandMap map = IslandMap.Build(ManyIslands(30), 99, Cell, 4000f);
+            IslandMap map = IslandMap.Build(ManyIslands(30), 99, Cell, 6000f);
 
             Assert.Equal(900, map.Islands.Count);
             Assert.Equal(map.Islands.Count, map.Islands.Select(i => i.Name).Distinct().Count());
@@ -225,17 +260,17 @@ namespace PraetorisClient.Tests
             Assert.Equal("", name);
         }
 
-        /// <summary>A square of count x count round islands, 120 m across, 128 m apart.</summary>
+        /// <summary>A square of count x count round islands, 160 m across, 256 m apart (three cells of sea between).</summary>
         private static Func<float, float, bool> ManyIslands(int count)
         {
-            const float spacing = 128f;
+            const float spacing = 256f;
             float start = -spacing * (count - 1) / 2f;
             return (x, z) =>
             {
                 int i = (int)Math.Round((x - start) / spacing);
                 int j = (int)Math.Round((z - start) / spacing);
                 if (i < 0 || j < 0 || i >= count || j >= count) return false;
-                return InCircle(x, z, start + i * spacing, start + j * spacing, 60f);
+                return InCircle(x, z, start + i * spacing, start + j * spacing, 80f);
             };
         }
     }

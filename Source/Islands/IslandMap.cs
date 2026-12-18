@@ -49,7 +49,7 @@ namespace PraetorisClient.Islands
     {
         internal const float DefaultCellSize = 32f;
         internal const float DefaultRadius = 10500f;
-        internal const int DefaultMinCells = 4;
+        internal const int DefaultMinCells = 16;
         internal const float DefaultCoastSearch = 192f;
 
         private readonly ushort[] _labels;
@@ -83,7 +83,9 @@ namespace PraetorisClient.Islands
         /// <summary>
         /// Builds the map. <paramref name="isLand"/> receives a cell centre (x, z) and must return the same answer for the
         /// same input on every machine. Cells outside the disc of <paramref name="radius"/> are water.
-        /// Landmasses with fewer than <paramref name="minCells"/> cells get no island.
+        /// Then a water gap of one cell between land (a river, a narrow channel) is closed, and water that no open sea
+        /// reaches (a lake) becomes land of its island. Landmasses with fewer than <paramref name="minCells"/> cells
+        /// get no island.
         /// </summary>
         internal static IslandMap Build(Func<float, float, bool> isLand, int seed, float cellSize = DefaultCellSize,
             float radius = DefaultRadius, int minCells = DefaultMinCells)
@@ -109,8 +111,11 @@ namespace PraetorisClient.Islands
                 }
             }
 
-            int[] component = new int[count];
             int[] stack = new int[count];
+            land = CloseOneCellGaps(land, size);
+            FillLakes(land, size, stack);
+
+            int[] component = new int[count];
             List<int> componentSizes = new List<int> { 0 };
             for (int start = 0; start < count; start++)
             {
@@ -232,6 +237,76 @@ namespace PraetorisClient.Islands
         }
 
         /// <summary>The island at the position. In water, the nearest island cell within <paramref name="coastSearch"/> metres.</summary>
+        /// <summary>
+        /// Morphological closing with the 4-neighbour cross: a cell becomes land when it or a side neighbour is land, and
+        /// stays land only when it and all its side neighbours are land after that step. A one-cell water gap closes; a
+        /// coast keeps its shape.
+        /// </summary>
+        internal static bool[] CloseOneCellGaps(bool[] land, int size)
+        {
+            int count = size * size;
+            bool[] grown = new bool[count];
+            for (int cell = 0; cell < count; cell++)
+            {
+                if (land[cell]) { grown[cell] = true; continue; }
+                int i = cell / size;
+                int j = cell - i * size;
+                grown[cell] = (i + 1 < size && land[cell + size]) || (i > 0 && land[cell - size]) ||
+                              (j + 1 < size && land[cell + 1]) || (j > 0 && land[cell - 1]);
+            }
+
+            bool[] closed = new bool[count];
+            for (int cell = 0; cell < count; cell++)
+            {
+                if (!grown[cell]) continue;
+                int i = cell / size;
+                int j = cell - i * size;
+                closed[cell] = i + 1 < size && grown[cell + size] && i > 0 && grown[cell - size] &&
+                               j + 1 < size && grown[cell + 1] && j > 0 && grown[cell - 1];
+                if (land[cell]) closed[cell] = true;
+            }
+
+            return closed;
+        }
+
+        /// <summary>Water that does not connect to the grid edge through water (a lake) becomes land.</summary>
+        internal static void FillLakes(bool[] land, int size, int[] stack)
+        {
+            int count = size * size;
+            bool[] sea = new bool[count];
+            int top = 0;
+            for (int k = 0; k < size; k++)
+            {
+                Seed(k);
+                Seed((size - 1) * size + k);
+                Seed(k * size);
+                Seed(k * size + size - 1);
+            }
+
+            while (top > 0)
+            {
+                int cell = stack[--top];
+                int i = cell / size;
+                int j = cell - i * size;
+                if (i + 1 < size) Seed(cell + size);
+                if (i > 0) Seed(cell - size);
+                if (j + 1 < size) Seed(cell + 1);
+                if (j > 0) Seed(cell - 1);
+            }
+
+            for (int cell = 0; cell < count; cell++)
+            {
+                if (!sea[cell]) land[cell] = true;
+            }
+
+            void Seed(int cell)
+            {
+                if (land[cell] || sea[cell]) return;
+                sea[cell] = true;
+                stack[top++] = cell;
+            }
+        }
+
         internal bool TryGetIsland(float x, float z, out IslandInfo island, float coastSearch = DefaultCoastSearch)
         {
             island = null!;
