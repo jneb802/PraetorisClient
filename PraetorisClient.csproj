@@ -59,6 +59,8 @@
       <LogicalName>PraetorisClient.MainMenu.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
     <Compile Remove="Assets/**" />
+    <Compile Remove="PraetorisClient.Tests/**" />
+    <None Remove="PraetorisClient.Tests/**" />
     <EmbeddedResource Include="Assets/BuildCamera/praetoris_sightengine">
       <LogicalName>PraetorisClient.Assets.praetoris_sightengine</LogicalName>
     </EmbeddedResource>
