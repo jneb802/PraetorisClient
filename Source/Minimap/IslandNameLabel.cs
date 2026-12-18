@@ -39,16 +39,15 @@ namespace PraetorisClient.Map
         [HarmonyPostfix]
         private static void Postfix(Minimap __instance)
         {
-            // The label may hang outside the small map's root, so it hides here as soon as the small map does.
-            if (__instance.m_mode != Minimap.MapMode.Small && _label != null && _label.gameObject.activeSelf)
-                _label.gameObject.SetActive(false);
+            // The label may hang outside the small map's root, so it hides here as soon as the small map or the HUD does.
+            if (_label != null && _label.gameObject.activeSelf && !Visible(__instance)) _label.gameObject.SetActive(false);
             if (Time.time < _nextRefresh) return;
             _nextRefresh = Time.time + RefreshSeconds;
 
             IslandNamePosition position = PraetorisClientPlugin.IslandNamePosition.Value;
             Player player = Player.m_localPlayer;
             string name = "";
-            if (position != IslandNamePosition.Off && player != null && __instance.m_mode == Minimap.MapMode.Small)
+            if (position != IslandNamePosition.Off && player != null && Visible(__instance))
             {
                 IslandMap? map = IslandDetection.GetIfReady();
                 Vector3 at = player.transform.position;
@@ -65,8 +64,24 @@ namespace PraetorisClient.Map
 
             FitFrame(__instance);
             if (_placed != position) Place(label, position);
+            if (position == IslandNamePosition.UnderBiomeName) FollowBiomeName(__instance, label);
             if (label.text != name) label.text = name;
             if (!label.gameObject.activeSelf) label.gameObject.SetActive(true);
+        }
+
+        private static bool Visible(Minimap minimap) =>
+            minimap.m_mode == Minimap.MapMode.Small && !Hud.IsUserHidden() &&
+            minimap.m_smallRoot != null && minimap.m_smallRoot.activeInHierarchy;
+
+        /// <summary>Puts the label's top right corner at the bottom right of the biome name's text, like a second line.</summary>
+        private static void FollowBiomeName(Minimap minimap, TMP_Text label)
+        {
+            TMP_Text biome = minimap.m_biomeNameSmall;
+            if (_frame == null || biome == null || biome.text.Length == 0) return;
+            Bounds bounds = biome.textBounds;
+            Vector3 corner = biome.rectTransform.TransformPoint(new Vector3(bounds.max.x, bounds.min.y, 0f));
+            Vector3 local = _frame.InverseTransformPoint(corner);
+            label.rectTransform.anchoredPosition = new Vector2(local.x, local.y);
         }
 
         private static TMP_Text? Ensure(Minimap minimap)
@@ -128,7 +143,8 @@ namespace PraetorisClient.Map
                     label.alignment = TextAlignmentOptions.TopLeft;
                     break;
                 case IslandNamePosition.UnderBiomeName:
-                    Set(rect, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-Gap, -Gap - 24f));
+                    // FollowBiomeName sets the position relative to the frame centre on every refresh.
+                    Set(rect, new Vector2(0.5f, 0.5f), new Vector2(1f, 1f), Vector2.zero);
                     label.alignment = TextAlignmentOptions.TopRight;
                     break;
                 case IslandNamePosition.LeftOfMap:
