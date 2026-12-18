@@ -163,12 +163,13 @@ namespace PraetorisClient.Tests
                 float x = (float)(Math.Sin(radians) * 3020.0);
                 float z = (float)(Math.Cos(radians) * 3020.0);
                 Assert.True(map.TryGetPlaceName(x, z, 1024f, out string name));
-                Assert.StartsWith(island.Name + " ", name);
+                Assert.EndsWith(", " + island.Name, name);
                 places.Add((x, z, name));
             }
 
-            Assert.Equal("North", map.TryGetPlaceName(0f, 3020f, 1024f, out string north) ? north.Split(' ')[1] : "");
-            Assert.Equal("East", map.TryGetPlaceName(3020f, 0f, 1024f, out string east) ? east.Split(' ')[1] : "");
+            HashSet<string> harbours = new HashSet<string>(
+                from root in IslandNames.Roots from word in IslandNames.HarbourWords select root + word + ", " + island.Name);
+            Assert.All(places, p => Assert.Contains(p.Name, harbours));
             foreach ((float X, float Z, string Name) a in places)
             {
                 foreach ((float X, float Z, string Name) b in places)
@@ -194,6 +195,25 @@ namespace PraetorisClient.Tests
                 Assert.True(second.TryGetPlaceName(x, z, 1024f, out string b));
                 Assert.Equal(a, b);
             }
+        }
+
+        [Fact]
+        public void InlandPlaceUsesTheNearestCoast()
+        {
+            IslandMap map = IslandMap.Build((x, z) => InCircle(x, z, 0f, 0f, 3000f), 8, Cell, 4000f);
+
+            HashSet<string> coastal = new HashSet<string>();
+            for (int degrees = 0; degrees < 360; degrees++)
+            {
+                double radians = degrees * Math.PI / 180.0;
+                Assert.True(map.TryGetPlaceName((float)(Math.Sin(radians) * 2990.0), (float)(Math.Cos(radians) * 2990.0), 1024f, out string coast));
+                coastal.Add(coast);
+            }
+
+            Assert.True(map.TryGetPlaceName(0f, 2400f, 1024f, out string inland));
+            Assert.Contains(inland, coastal);
+            Assert.True(map.TryGetPlaceName(0f, 0f, 1024f, out string middle));
+            Assert.Contains(middle, coastal);
         }
 
         [Fact]

@@ -16,7 +16,7 @@ namespace PraetorisClient.Islands
             "Ravn", "Grim", "Ulf", "Eik", "Bjorn", "Thor", "Frey", "Sig", "Hald", "Ask", "Brand", "Dag",
             "Eld", "Geir", "Gunn", "Ing", "Jarl", "Kol", "Lind", "Mjol", "Njal", "Odd", "Orm", "Rand",
             "Run", "Sol", "Stein", "Svan", "Vald", "Varg", "Aur", "Dun", "Egil", "Falk", "Gald", "Hval",
-            "Hel", "Kald", "Lyng", "Mor", "Nord", "Reyn", "Skog", "Sval", "Tind", "Vind", "Alf", "Hjort",
+            "Hrim", "Kald", "Lyng", "Mor", "Nord", "Reyn", "Skog", "Sval", "Tind", "Vind", "Alf", "Hjort",
             "Kvit", "Myr", "Sand", "Skjold", "Storm", "Troll", "Frost", "Hrafn", "Skald", "Seid", "Bran", "Bard",
             "Hag", "Kar", "Ljot", "Yng"
         };
@@ -24,6 +24,9 @@ namespace PraetorisClient.Islands
         internal static readonly string[] SmallWords = { "holm", "ey", "oy", "nes", "sker" };
 
         internal static readonly string[] LargeWords = { "land", "heim", "gard", "mark" };
+
+        /// <summary>Words for a harbour on a larger island: "Ulf" + "vik" = "Ulfvik".</summary>
+        internal static readonly string[] HarbourWords = { "vik", "havn", "sund", "fjord", "strand", "bukt" };
 
         /// <summary>
         /// Gives each island a name. Islands are taken in id order (scan order). Each starts at a word pair chosen by a
@@ -51,6 +54,26 @@ namespace PraetorisClient.Islands
                 used.Add(name);
                 island.Name = name;
             }
+        }
+
+        /// <summary>
+        /// A harbour name for one coastal block of an island, not in <paramref name="used"/> (the names already given on
+        /// that island). Adds the name to <paramref name="used"/>.
+        /// </summary>
+        internal static string Harbour(int seed, int anchorCell, long block, HashSet<string> used)
+        {
+            uint hash = Hash(seed, anchorCell, (int)(block >> 32));
+            Mix(ref hash, (int)(block & 0xffffffffL));
+            string? name = Pick(HarbourWords, hash, used);
+            if (name == null)
+            {
+                string root = Roots[hash % (uint)Roots.Length] + HarbourWords[(hash / (uint)Roots.Length) % (uint)HarbourWords.Length];
+                int number = 2;
+                do name = root + " " + number++; while (used.Contains(name));
+            }
+
+            used.Add(name);
+            return name;
         }
 
         private static string? Pick(string[] words, uint hash, HashSet<string> used)

@@ -52,16 +52,16 @@ namespace PraetorisClient.Islands
         internal const int DefaultMinCells = 4;
         internal const float DefaultCoastSearch = 192f;
 
-        private static readonly string[] Directions =
-            { "North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest" };
-
         private readonly ushort[] _labels;
         private readonly List<IslandInfo> _islands;
         private readonly Dictionary<long, Dictionary<long, string>> _placeNames = new Dictionary<long, Dictionary<long, string>>();
         private readonly object _placeNamesLock = new object();
 
-        private IslandMap(float cellSize, int size, ushort[] labels, List<IslandInfo> islands)
+        private readonly int _seed;
+
+        private IslandMap(float cellSize, int size, ushort[] labels, List<IslandInfo> islands, int seed)
         {
+            _seed = seed;
             CellSize = cellSize;
             Size = size;
             _labels = labels;
@@ -228,7 +228,7 @@ namespace PraetorisClient.Islands
             }
 
             IslandNames.Assign(islands, seed, size);
-            return new IslandMap(cellSize, size, labels, islands);
+            return new IslandMap(cellSize, size, labels, islands, seed);
         }
 
         /// <summary>The island at the position. In water, the nearest island cell within <paramref name="coastSearch"/> metres.</summary>
@@ -246,10 +246,10 @@ namespace PraetorisClient.Islands
 
         /// <summary>
         /// A name for a place on an island that is unique in the world when places stand at least
-        /// <paramref name="minSpacing"/> metres apart. An island too small for two such places gives its own name.
-        /// A larger island gives its name and the compass side of the coastal block that holds the place; blocks are
-        /// <paramref name="minSpacing"/> / sqrt(2) metres wide, so two places can never share one. When one side has
-        /// more than one block, the blocks after the first (clockwise) get a number.
+        /// <paramref name="minSpacing"/> metres apart. An island too small for two such places gives its own name
+        /// ("Ravnholm"). On a larger island each coastal block of <paramref name="minSpacing"/> / sqrt(2) metres (two
+        /// places can never share one) has its own harbour name, unique on the island, followed by the island name
+        /// ("Ulfvik, Ravnland"). An inland position uses the nearest coastal block.
         /// </summary>
         internal bool TryGetPlaceName(float x, float z, float minSpacing, out string placeName, float coastSearch = DefaultCoastSearch)
         {
@@ -270,13 +270,28 @@ namespace PraetorisClient.Islands
             float blockSize = minSpacing / (float)Math.Sqrt(2.0);
             Dictionary<long, string> blocks = BlockNames(island, blockSize);
             long key = BlockKey(cell, blockSize);
-            if (!blocks.TryGetValue(key, out string? name))
+            if (!blocks.TryGetValue(key, out string? harbour))
             {
-                // An inland cell: its block has no coast. Use the side of the island the cell is on.
-                name = island.Name + " " + Directions[Sector(CellX(cell) - island.CenterX, CellZ(cell) - island.CenterZ)];
+                // An inland cell: the nearest coastal block, by block centre; ties go to the lower key.
+                float bestDistance = float.MaxValue;
+                long bestKey = long.MaxValue;
+                foreach (long candidate in blocks.Keys)
+                {
+                    float dx = BlockCenter((int)(candidate >> 32), blockSize) - CellX(cell);
+                    float dz = BlockCenter((int)(candidate & 0xffffffffL), blockSize) - CellZ(cell);
+                    float d = dx * dx + dz * dz;
+                    if (d < bestDistance || (d == bestDistance && candidate < bestKey))
+                    {
+                        bestDistance = d;
+                        bestKey = candidate;
+                    }
+                }
+
+                if (bestKey == long.MaxValue) return false;
+                harbour = blocks[bestKey];
             }
 
-            placeName = name;
+            placeName = harbour + ", " + island.Name;
             return true;
         }
 
@@ -290,51 +305,26 @@ namespace PraetorisClient.Islands
 
             // Coastal blocks: blocks that hold an island cell next to water.
             ushort label = (ushort)(island.Id + 1);
-            Dictionary<long, (float X, float Z)> coastal = new Dictionary<long, (float X, float Z)>();
+            SortedSet<long> coastal = new SortedSet<long>();
             int minI = ToIndex(island.MinX), maxI = ToIndex(island.MaxX);
             int minJ = ToIndex(island.MinZ), maxJ = ToIndex(island.MaxZ);
             for (int i = minI; i <= maxI; i++)
             {
                 for (int j = minJ; j <= maxJ; j++)
                 {
-                    int cell = i * Size + j;
-                    if (_labels[cell] != label) continue;
+                    if (_labels[i * Size + j] != label) continue;
                     if (LabelAt(i + 1, j) == label && LabelAt(i - 1, j) == label &&
                         LabelAt(i, j + 1) == label && LabelAt(i, j - 1) == label) continue;
-                    long key = BlockKey(cell, blockSize);
-                    if (coastal.ContainsKey(key)) continue;
-                    int bx = (int)(key >> 32);
-                    int bz = (int)(key & 0xffffffffL);
-                    coastal[key] = ((bx + 0.5f) * blockSize, (bz + 0.5f) * blockSize);
+                    coastal.Add(BlockKey(i * Size + j, blockSize));
                 }
             }
 
-            // Group by compass side, then number them clockwise inside each side.
-            List<(long Key, int Sector, double Angle)> ordered = new List<(long Key, int Sector, double Angle)>();
-            foreach (KeyValuePair<long, (float X, float Z)> entry in coastal)
-            {
-                float dx = entry.Value.X - island.CenterX;
-                float dz = entry.Value.Z - island.CenterZ;
-                ordered.Add((entry.Key, Sector(dx, dz), (Bearing(dx, dz) + 22.5) % 360.0));
-            }
-
-            ordered.Sort((a, b) =>
-            {
-                int compare = a.Sector.CompareTo(b.Sector);
-                if (compare != 0) return compare;
-                compare = a.Angle.CompareTo(b.Angle);
-                return compare != 0 ? compare : a.Key.CompareTo(b.Key);
-            });
-
+            // In key order, each block takes a harbour name from a hash of the seed, the island and the block.
             Dictionary<long, string> names = new Dictionary<long, string>();
-            int previousSector = -1;
-            int number = 0;
-            foreach ((long Key, int Sector, double Angle) block in ordered)
+            HashSet<string> used = new HashSet<string>();
+            foreach (long key in coastal)
             {
-                number = block.Sector == previousSector ? number + 1 : 1;
-                previousSector = block.Sector;
-                string name = island.Name + " " + Directions[block.Sector];
-                names[block.Key] = number == 1 ? name : name + " " + number;
+                names[key] = IslandNames.Harbour(_seed, island.AnchorCell, key, used);
             }
 
             lock (_placeNamesLock)
@@ -390,13 +380,6 @@ namespace PraetorisClient.Islands
             return ((long)bx << 32) | (uint)bz;
         }
 
-        /// <summary>Compass bearing in degrees: 0 = north (+z), 90 = east (+x).</summary>
-        private static double Bearing(float dx, float dz)
-        {
-            double degrees = Math.Atan2(dx, dz) * 180.0 / Math.PI;
-            return degrees < 0 ? degrees + 360.0 : degrees;
-        }
-
-        private static int Sector(float dx, float dz) => (int)Math.Floor((Bearing(dx, dz) + 22.5) / 45.0) % 8;
+        private static float BlockCenter(int block, float blockSize) => (block + 0.5f) * blockSize;
     }
 }

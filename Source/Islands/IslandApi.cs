@@ -35,8 +35,8 @@ namespace PraetorisClient.Islands
 
         /// <summary>
         /// A place name that is unique in the world for places at least <paramref name="minSpacing"/> metres apart
-        /// (for example ports). A small island gives its own name ("Ravnholm"); a larger one adds the compass side
-        /// ("Ravnholm North", then "Ravnholm North 2").
+        /// (for example ports). A small island gives its own name ("Ravnholm"); on a larger one each stretch of coast
+        /// has its own harbour name, followed by the island name ("Ulfvik, Ravnland").
         /// </summary>
         public static bool TryGetPlaceName(Vector3 position, float minSpacing, out string placeName)
         {
