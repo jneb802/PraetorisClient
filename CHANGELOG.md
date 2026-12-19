@@ -1,3 +1,7 @@
+## 0.1.129
+
+- Fixed the main menu scene looking blurry. The menu camera had depth of field on, so the hall and your character were out of focus. The main menu is sharp now.
+
 ## 0.1.128
 
 - Fixed the Sight-Engine build camera ending with "you took damage" when you took no damage. Food wearing off at full health lowered your health a little each second, and the camera counted that as damage. This happened most with Endgame foods. Real hits still end the camera.
