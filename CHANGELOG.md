@@ -1,3 +1,9 @@
+## 0.1.130
+
+- Islands now have Norse names, such as Ulfholm or Skjoldsund. Each world gets the same names on every machine; they come from the world seed, with no network data. The game finds the islands once when the world loads.
+- The minimap shows the name of the island you stand on, under the biome name. Nothing shows at sea. Change the place or turn it off with Minimap > IslandNamePosition (local setting).
+- Added an island API for other mods. More World Locations uses it to name new ports after their island.
+
 ## 0.1.129
 
 - Fixed the main menu scene looking blurry. The menu camera had depth of field on, so the hall and your character were out of focus. The main menu is sharp now.
