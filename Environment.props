@@ -94,6 +94,10 @@
             <HintPath>$(VALHEIM_MANAGED)/UnityEngine.PhysicsModule.dll</HintPath>
             <Private>false</Private>
         </Reference>
+        <Reference Include="assembly_sunshafts">
+            <HintPath>$(VALHEIM_MANAGED)/assembly_sunshafts.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
         <Reference Include="Unity.TextMeshPro">
             <HintPath>$(VALHEIM_MANAGED)/Unity.TextMeshPro.dll</HintPath>
             <Private>false</Private>
