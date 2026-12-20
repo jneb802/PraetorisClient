@@ -183,6 +183,7 @@ namespace PraetorisClient
             ShippingPortDepartures.Initialize(_harmony);
             ShippingPortRestoration.Initialize();
             RoadTravel.RoadTravelBridge.Initialize();
+            RoadTravel.RoadBridgeJobsBridge.Initialize();
             RoadTravel.RoadTravelPiece.Initialize(Config);
             ProtectedLocationNoBuild.ApplyToLoadedLocations();
             SocketMetricPatches.ApplyManualPatches(_harmony);

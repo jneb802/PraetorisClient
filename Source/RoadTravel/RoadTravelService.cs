@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using HarmonyLib;
 using UnityEngine;
 
 namespace PraetorisClient.RoadTravel;
@@ -145,6 +147,17 @@ internal static class RoadTravelService
                 { Reject(sender, nonce, SpacingMessage); return; }
                 Quote quote = new() { Id = nonce, FromPort = fromPort, Source = id, SourceIdentity = source.Identity, Peer = peer, Expires = Time.unscaledTime + 120 };
                 List<Destination> destinations = fromPort ? ConnectedStops(source) : ConnectedPorts(source);
+                if (!fromPort && destinations.Count == 0 && TryDescribeBlockedPortRoutes(source, out string blockedMessage))
+                { Reject(sender, nonce, blockedMessage); return; }
+                if (fromPort && destinations.Count == 0)
+                {
+                    List<BlockedRoute> blockedStops = BlockedStops(source);
+                    if (blockedStops.Count > 0)
+                    {
+                        PraetorisClientPlugin.Log.LogDebug(
+                            $"Port {source.Name} has {blockedStops.Count} road travel wagon(s) blocked by ruined bridge job(s).");
+                    }
+                }
                 ZPackage result = new(); result.Write(operation); result.Write(nonce); result.Write(destinations.Count);
                 foreach (Destination destination in destinations)
                 {
@@ -224,6 +237,18 @@ internal static class RoadTravelService
         return true;
     }
 
+    internal readonly struct BlockedRoute
+    {
+        internal readonly Destination Destination;
+        internal readonly IList<string> BlockingJobIds;
+
+        internal BlockedRoute(Destination destination, IList<string> blockingJobIds)
+        {
+            Destination = destination;
+            BlockingJobIds = blockingJobIds;
+        }
+    }
+
     private static List<Destination> ConnectedPorts(Destination stop)
     {
         List<Destination> result = new();
@@ -236,6 +261,150 @@ internal static class RoadTravelService
     {
         List<Destination> stops = Stops();
         return Sorted(stops.Where(stop => RoadTravelBridge.Connected(port.Route, stop.Route) && !Crowded(stop, stops)).ToList());
+    }
+
+    /// <summary>Server: ports on the road network unreachable from <paramref name="stop"/> due to uncompleted bridge jobs.</summary>
+    internal static List<BlockedRoute> BlockedPorts(Destination stop)
+    {
+        List<BlockedRoute> result = new();
+        if (!RoadBridgeJobsBridge.Available || !RoadBridgeJobsBridge.Ready()) return result;
+        foreach (ZDO candidate in RoadTravelBridge.Ports())
+        {
+            if (!TryResolvePort(candidate.m_uid, out Destination port) || RoadTravelBridge.Connected(stop.Route, port.Route)) continue;
+            if (RoadBridgeJobsBridge.TryGetBlockingJobs(stop.Route, port.Route, out IList<string> blockingIds) && blockingIds.Count > 0)
+                result.Add(new BlockedRoute(port, blockingIds));
+        }
+        return result;
+    }
+
+    /// <summary>Server: road travel wagons unreachable from <paramref name="port"/> due to uncompleted bridge jobs.</summary>
+    internal static List<BlockedRoute> BlockedStops(Destination port)
+    {
+        List<BlockedRoute> result = new();
+        if (!RoadBridgeJobsBridge.Available || !RoadBridgeJobsBridge.Ready()) return result;
+        List<Destination> stops = Stops();
+        foreach (Destination stop in stops)
+        {
+            if (Crowded(stop, stops) || RoadTravelBridge.Connected(port.Route, stop.Route)) continue;
+            if (RoadBridgeJobsBridge.TryGetBlockingJobs(port.Route, stop.Route, out IList<string> blockingIds) && blockingIds.Count > 0)
+                result.Add(new BlockedRoute(stop, blockingIds));
+        }
+        return result;
+    }
+
+    private const float PlaceNameMinSpacing = 1024f;
+    private static readonly string[] CompassPoints =
+        { "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest" };
+    private delegate bool TryGetPlaceNameDelegate(Vector3 position, float minSpacing, out string placeName);
+    private static bool _placeNameLookupDone;
+    private static TryGetPlaceNameDelegate? _tryGetPlaceName;
+
+    private static bool TryDescribeBlockedPortRoutes(Destination stop, out string message)
+    {
+        message = "";
+        List<BlockedRoute> blocked = BlockedPorts(stop);
+        if (blocked.Count == 0) return false;
+
+        BlockedRoute best = blocked
+            .OrderBy(r => r.BlockingJobIds.Count)
+            .ThenBy(r => Utils.DistanceXZ(stop.Position, r.Destination.Position))
+            .ThenBy(r => r.Destination.Name, StringComparer.Ordinal)
+            .ThenBy(r => r.Destination.Key, StringComparer.Ordinal)
+            .First();
+
+        string portName = best.Destination.Name;
+        int count = best.BlockingJobIds.Count;
+        bool hasNearest = TryFindNearestBlockingJobCenter(stop.Position, best.BlockingJobIds, out Vector3 nearestCenter);
+        string where = hasNearest ? DescribeBridgeLocation(stop.Position, nearestCenter) : "";
+
+        if (count == 1)
+        {
+            message = hasNearest
+                ? $"The road to {portName} is cut by a ruined bridge {where} — repair it to restore wagon travel."
+                : $"The road to {portName} is cut by a ruined bridge — repair it to restore wagon travel.";
+        }
+        else
+        {
+            message = hasNearest
+                ? $"The road to {portName} is cut by {count} ruined bridges (nearest {where}) — repair them to restore wagon travel."
+                : $"The road to {portName} is cut by {count} ruined bridges — repair them to restore wagon travel.";
+        }
+        return true;
+    }
+
+    private static string DescribeBridgeLocation(Vector3 wagonPosition, Vector3 bridgeCenter)
+    {
+        if (TryGetPlaceName(bridgeCenter, out string placeName))
+            return "near " + placeName;
+
+        float dx = bridgeCenter.x - wagonPosition.x;
+        float dz = bridgeCenter.z - wagonPosition.z;
+        float distance = Mathf.Sqrt(dx * dx + dz * dz);
+        if (distance < 10f)
+            return "nearby";
+
+        int meters = Mathf.Max(10, Mathf.RoundToInt(distance / 10f) * 10);
+        float bearing = Mathf.Atan2(dx, dz) * Mathf.Rad2Deg;
+        if (bearing < 0f) bearing += 360f;
+        int sector = Mathf.FloorToInt((bearing + 22.5f) / 45f) % 8;
+        return $"about {meters} m {CompassPoints[sector]}";
+    }
+
+    private static bool TryGetPlaceName(Vector3 position, out string placeName)
+    {
+        placeName = "";
+        if (!_placeNameLookupDone)
+        {
+            _placeNameLookupDone = true;
+            try
+            {
+                Type? api = typeof(RoadTravelService).Assembly.GetType("PraetorisClient.Islands.IslandApi")
+                    ?? AccessTools.TypeByName("PraetorisClient.Islands.IslandApi");
+                MethodInfo? method = api?.GetMethod(
+                    "TryGetPlaceName",
+                    BindingFlags.Public | BindingFlags.Static,
+                    null,
+                    new[] { typeof(Vector3), typeof(float), typeof(string).MakeByRefType() },
+                    null);
+                if (method != null && method.ReturnType == typeof(bool))
+                    _tryGetPlaceName = (TryGetPlaceNameDelegate)Delegate.CreateDelegate(typeof(TryGetPlaceNameDelegate), method);
+            }
+            catch (Exception e)
+            {
+                PraetorisClientPlugin.Log.LogDebug("IslandApi.TryGetPlaceName unavailable for bridge-job messages: " + e.Message);
+            }
+        }
+
+        if (_tryGetPlaceName == null) return false;
+        try
+        {
+            return _tryGetPlaceName(position, PlaceNameMinSpacing, out placeName) && !string.IsNullOrWhiteSpace(placeName);
+        }
+        catch (Exception e)
+        {
+            PraetorisClientPlugin.Log.LogDebug("IslandApi.TryGetPlaceName failed: " + e.Message);
+            placeName = "";
+            return false;
+        }
+    }
+
+    private static bool TryFindNearestBlockingJobCenter(Vector3 origin, IList<string> jobIds, out Vector3 center)
+    {
+        center = default;
+        float bestDistance = float.MaxValue;
+        bool found = false;
+        for (int i = 0; i < jobIds.Count; i++)
+        {
+            if (!RoadBridgeJobsBridge.TryGetJobInfo(jobIds[i], out RoadBridgeJobsBridge.BridgeJobInfo info)) continue;
+            float distance = Utils.DistanceXZ(origin, info.Center);
+            if (!found || distance < bestDistance)
+            {
+                bestDistance = distance;
+                center = info.Center;
+                found = true;
+            }
+        }
+        return found;
     }
     private static List<Destination> Sorted(List<Destination> list) =>
         list.OrderBy(d => d.Name, StringComparer.Ordinal).ThenBy(d => d.Key, StringComparer.Ordinal).ToList();
