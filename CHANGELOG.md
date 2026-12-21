@@ -1,3 +1,7 @@
+## 0.1.131
+
+- Updated Valheim Endgame to 1.7.2. The map room entrance is now a Cliff Tomb. Four dungeon rooms have brighter lighting.
+
 ## 0.1.130
 
 - Islands now have Norse names, such as Ulfholm or Skjoldsund. Each world gets the same names on every machine; they come from the world seed, with no network data. The game finds the islands once when the world loads.
