@@ -27,6 +27,7 @@ namespace PraetorisClient
     [BepInDependency("org.tristan.rcon", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(PublicBasicPickables.ProtectiveWardsGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(ShippingPortDepartures.MwlGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(RoadTravel.RoadTravelBridge.RoadsGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(Tombstones.TombstoneAccess.GroupsGuid, BepInDependency.DependencyFlags.SoftDependency)]
 
     public class PraetorisClientPlugin : BaseUnityPlugin
@@ -185,6 +186,8 @@ namespace PraetorisClient
             PublicBasicPickables.TryApply(_harmony);
             ShippingPortDepartures.Initialize(_harmony);
             ShippingPortRestoration.Initialize();
+            RoadTravel.RoadTravelBridge.Initialize();
+            RoadTravel.RoadTravelPiece.Initialize(Config);
             ProtectedLocationNoBuild.ApplyToLoadedLocations();
             SocketMetricPatches.ApplyManualPatches(_harmony);
             SetupWatcher();
@@ -243,6 +246,7 @@ namespace PraetorisClient
             FreeBuildBuilders.Update();
             ServerChestPlacement.Update();
             ServerGuideFeature.ServerGuide.Update();
+            RoadTravel.RoadTravelService.Update();
         }
 
         private void OnGUI() => BuildCameraFeature.BuildCamera.DrawStatus();
@@ -261,6 +265,7 @@ namespace PraetorisClient
             NetworkWardFeature.NetworkWardPiece.Shutdown();
             WardBuildIcon.Shutdown();
             ServerChestPiece.Shutdown();
+            RoadTravel.RoadTravelPiece.Shutdown();
             SurtlingBoatFeature.Shutdown();
             ServerGuideFeature.GuideImages.Clear();
 
@@ -418,6 +423,7 @@ namespace PraetorisClient
         {
             if (args.UpdatedPluginGUIDs != null && args.UpdatedPluginGUIDs.Contains(ModGUID))
             {
+                RoadTravel.RoadTravelPiece.RefreshRecipe();
                 string scope = args.InitialSynchronization ? "initial" : "updated";
                 Log.LogInfo($"Jotunn synchronized PraetorisClient configuration ({scope}).");
             }
