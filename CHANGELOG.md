@@ -1,3 +1,11 @@
+## 0.1.132
+
+- Updated Valheim Endgame to 1.7.3. Altars reopen after a room stays empty. Exits and portals remember your first press during a cooldown. Portals explain why you cannot enter.
+- Messages explain how your group shares attempts, what you lose and how to claim rewards.
+- Crownfall has six more stairs out of the water. Uber Yagluth keeps attacking players on land when someone swims.
+- Uber Elder stays on the arena floor. Uber Bonemass starts with his bone piles. You face at most three drakes at once against Uber Moder.
+- The Frozen King no longer appears in normal runs. Fixed white blocks on the Seeker Table and other effects.
+
 ## 0.1.131
 
 - Updated Valheim Endgame to 1.7.2. The map room entrance is now a Cliff Tomb. Four dungeon rooms have brighter lighting.
