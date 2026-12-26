@@ -55,7 +55,7 @@ namespace PraetorisClient.MainMenu
 
         private static readonly Dictionary<Type, Type[]> RequiredTypes = new();
 
-        private readonly Dictionary<string, GameObject?> _templates = new();
+        private readonly Dictionary<(string Name, bool Placed), GameObject?> _templates = new();
         private readonly List<TerrainComp> _terrainEdits = new();
         private FejdStartup _startup = null!;
         private Definition _definition = null!;
@@ -167,7 +167,8 @@ namespace PraetorisClient.MainMenu
             {
                 MenuSceneFile.SceneObject item = file.Objects[i];
                 string name = file.Prefabs[item.Prefab];
-                GameObject? template = Template(name);
+                bool placedItem = item.Ints != null && item.Ints.TryGetValue(ZDOVars.s_piece, out int piece) && piece != 0;
+                GameObject? template = Template(name, placedItem);
                 if (template == null)
                 {
                     missing++;
@@ -260,9 +261,9 @@ namespace PraetorisClient.MainMenu
             }
         }
 
-        private GameObject? Template(string name)
+        private GameObject? Template(string name, bool placedItem)
         {
-            if (_templates.TryGetValue(name, out GameObject? template))
+            if (_templates.TryGetValue((name, placedItem), out GameObject? template))
             {
                 return template;
             }
@@ -270,7 +271,13 @@ namespace PraetorisClient.MainMenu
             GameObject? prefab = name.StartsWith("_") ? null : GamePrefabs.Find(name);
             if (prefab == null || prefab.GetComponent<Character>() != null || prefab.GetComponent<LocationProxy>() != null)
             {
-                return _templates[name] = null;
+                return _templates[(name, placedItem)] = null;
+            }
+
+            // The same item can be loose or placed as decoration. Fish also carry ItemDrop while swimming.
+            if (!placedItem && prefab.GetComponent<ItemDrop>() != null && prefab.GetComponent<Fish>() == null)
+            {
+                return _templates[(name, placedItem)] = null;
             }
 
             // Awake does not run under the inactive template root, so no game component starts before it is removed.
@@ -280,7 +287,7 @@ namespace PraetorisClient.MainMenu
             _snowPaths[name] = wear != null && wear.m_snow != null ? PathFrom(template.transform, wear.m_snow.transform) : null;
             ShowFinishedState(template);
             StripToVisuals(template);
-            return _templates[name] = template;
+            return _templates[(name, placedItem)] = template;
         }
 
         // Pieces show their undamaged look, and fires burn.
