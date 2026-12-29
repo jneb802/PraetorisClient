@@ -7,7 +7,7 @@ using EpicLoot.MagicItemEffects;
 using HarmonyLib;
 using UnityEngine;
 
-namespace PraetorisClient
+namespace PraetorisClient.EpicLootFeature
 {
     internal static class AdrenalineEchoRuntime
     {
