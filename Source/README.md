@@ -4,6 +4,7 @@
 - `Core/` - plugin entrypoint, shared models, and player lookup helpers.
 - `Creative/` - creative-mode inventory and command-zone behavior.
 - `Network/` - shared RPC names, RPC wiring, and send-state helpers.
+- `Pyre/` - admin `pyre_burn` command that burns the building pieces in a circle, from the top down by default (event finale).
 - `Patches/` - general Valheim patches that do not yet belong to a narrower feature area.
 - `Siege/` - siege portal bridge and related test command.
 - `ShipPassword/` - server-validated ship helm password setup and control access.
