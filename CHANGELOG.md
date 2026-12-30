@@ -1,3 +1,10 @@
+## 0.1.134
+
+- Updated Valheim Endgame to 1.8.0. Drelthor now sells offerings for all seven Uber bosses. Each needs a Tier 15 tablet.
+- The objects that protect the Elder, Bonemass and Fader stay when you leave the room, die or the server restarts.
+- The Uber Queen can have at most eight living ticks and two nests at once. Attached ticks no longer keep the altar blocked after you beat her.
+- After a server restart, you have the full ten minutes to return to a run. If a run ends because its rooms stayed empty, the altar tells you.
+
 ## 0.1.133
 
 - Removed loose boards from the main menu and fixed bright pink objects on Mac.
