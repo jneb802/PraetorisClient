@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using HarmonyLib;
 using Jotunn.Managers;
 using UnityEngine;
 
@@ -20,6 +21,7 @@ namespace PraetorisClient.Pyre
 
         private static Settings? _settings;
         private static Coroutine? _run;
+        private static string _outcome = "";
         private static readonly Dictionary<ZDOID, PieceState> States = new();
         private static float _startTime;
         private static int _firesLit;
@@ -29,6 +31,7 @@ namespace PraetorisClient.Pyre
 
         private sealed class Settings
         {
+            internal readonly long World = ZNet.instance.GetWorldUID();
             internal Vector3 Center;
             internal float Radius = 25f;
             internal float WaveSeconds = 5f;
@@ -55,7 +58,7 @@ namespace PraetorisClient.Pyre
 
         private static void Run(Terminal.ConsoleEventArgs args)
         {
-            if (ZNet.instance == null || Player.m_localPlayer == null)
+            if (ZNet.instance == null || ZNet.World == null || Player.m_localPlayer == null)
             {
                 args.Context.AddString("pyre_burn: join a world first.");
                 return;
@@ -110,7 +113,8 @@ namespace PraetorisClient.Pyre
                     continue;
                 }
 
-                if (pair.Length != 2 || !float.TryParse(pair[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float value))
+                if (pair.Length != 2 || !float.TryParse(pair[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float value)
+                    || float.IsNaN(value) || float.IsInfinity(value))
                 {
                     return "pyre_burn: cannot read '" + args[index] + "'. Write each option as name=value.";
                 }
@@ -132,6 +136,11 @@ namespace PraetorisClient.Pyre
             if (haveX != haveZ)
             {
                 return "pyre_burn: give both x= and z=, or neither.";
+            }
+
+            if (!AreaLoaded(settings, true))
+            {
+                return "pyre_burn: area not loaded. Move closer and wait for the entire circle to load.";
             }
 
             if (ZNetScene.instance.GetPrefab(FirePrefab) == null)
@@ -170,14 +179,54 @@ namespace PraetorisClient.Pyre
             }
 
             PraetorisClientPlugin.Instance!.StopCoroutine(_run);
-            _run = null;
-            string message = "pyre_burn: " + reason + ". " + Summary();
-            PraetorisClientPlugin.Log.LogInfo(message);
-            return message;
+            return End(reason, announce: false);
         }
 
-        private static string Status() =>
-            _settings == null ? "pyre_burn: no burn has run." : (_run != null ? "pyre_burn: running. " : "pyre_burn: finished. ") + Summary();
+        [HarmonyPatch(typeof(Game), "Shutdown")]
+        private static class Shutdown
+        {
+            private static void Prefix() => Stop("interrupted by shutdown");
+        }
+
+        private static bool AreaLoaded(Settings settings, bool checkObjects = false)
+        {
+            if (Game.instance == null || Game.instance.IsShuttingDown() || Player.m_localPlayer == null ||
+                Player.m_localPlayer.IsTeleporting() || ZNet.instance == null || ZNet.World == null ||
+                ZNet.GetConnectionStatus() != ZNet.ConnectionStatus.Connected || ZNet.instance.GetWorldUID() != settings.World ||
+                ZoneSystem.instance == null || ZNetScene.instance == null || ZDOMan.instance == null ||
+                ZNetScene.instance.OutsideActiveArea(settings.Center))
+            {
+                return false;
+            }
+
+            // A loaded center can still have an unloaded edge. Check every zone touched by the circle.
+            Vector3 extent = new Vector3(settings.Radius, 0f, settings.Radius);
+            Vector2s min = ZoneSystem.GetZone(settings.Center - extent);
+            Vector2s max = ZoneSystem.GetZone(settings.Center + extent);
+            for (int x = min.x; x <= max.x; x++)
+            for (int z = min.y; z <= max.y; z++)
+            {
+                Vector2s zone = new Vector2s(x, z);
+                Vector3 point = ZoneSystem.GetZonePos(zone);
+                float dx = Mathf.Max(0, Mathf.Abs(point.x - settings.Center.x) - ZoneSystem.c_ZoneSizeHalf);
+                float dz = Mathf.Max(0, Mathf.Abs(point.z - settings.Center.z) - ZoneSystem.c_ZoneSizeHalf);
+                if (dx * dx + dz * dz > settings.Radius * settings.Radius) continue;
+                if (ZNetScene.instance.OutsideActiveArea(point) || !ZoneSystem.instance.IsZoneLoaded(zone) ||
+                    (checkObjects && !ZNetScene.instance.IsAreaReady(point))) return false;
+            }
+            return true;
+        }
+
+        private static string Status()
+        {
+            if (_run != null) return "pyre_burn: running. " + Summary();
+            const string idle = "pyre_burn: no run on this client. ";
+            if (_settings == null) return idle;
+            string count = AreaLoaded(_settings, true)
+                ? BurnablePieces(_settings).Count + " burnable pieces still stand in the last circle."
+                : "area not loaded.";
+            return idle + "Last run " + _outcome + ". " + count;
+        }
 
         private static string Summary()
         {
@@ -191,37 +240,51 @@ namespace PraetorisClient.Pyre
         private static IEnumerator Burn()
         {
             Settings settings = _settings!;
-            WaitForSeconds wait = new(settings.WaveSeconds);
+            float nextWave = Time.time;
             while (true)
             {
+                if (!AreaLoaded(settings))
+                {
+                    End("interrupted because the area unloaded", announce: false);
+                    yield break;
+                }
+                if (Time.time < nextWave)
+                {
+                    yield return null;
+                    continue;
+                }
                 if (Time.time - _startTime > settings.MaxMinutes * 60f)
                 {
-                    Finish("time limit reached");
+                    End("stopped at the time limit");
                     yield break;
                 }
 
                 List<WearNTear> pieces = BurnablePieces(settings);
                 if (pieces.Count == 0)
                 {
-                    Finish("every burnable piece is gone");
+                    if (AreaLoaded(settings, true)) End("finished", announce: true);
+                    else End("interrupted because the area was not ready", announce: false);
                     yield break;
                 }
 
                 Wave(settings, pieces);
                 PraetorisClientPlugin.Log.LogInfo("pyre_burn: " + Summary());
-                yield return wait;
+                nextWave = Time.time + settings.WaveSeconds;
+                yield return null;
             }
         }
 
-        private static void Finish(string reason)
+        private static string End(string reason, bool announce = true)
         {
             _run = null;
-            string message = "pyre_burn: finished, " + reason + ". " + Summary();
+            _outcome = reason;
+            string message = "pyre_burn: " + reason + "." + (announce ? " " + Summary() : "");
             PraetorisClientPlugin.Log.LogInfo(message);
-            if (Chat.instance != null)
+            if (announce && Chat.instance != null)
             {
                 Chat.instance.AddString(message);
             }
+            return message;
         }
 
         // From the top (default), the highest pieces burn first and the fire moves down the build.
