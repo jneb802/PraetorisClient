@@ -1,3 +1,7 @@
+## 0.1.135
+
+- Added a console command for server admins. Nothing changes for players.
+
 ## 0.1.134
 
 - Updated Valheim Endgame to 1.8.0. Drelthor now sells offerings for all seven Uber bosses. Each needs a Tier 15 tablet.
