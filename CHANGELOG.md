@@ -1,6 +1,6 @@
 ## 0.1.135
 
-- Added the console command `pyre_burn` for server admins. Nothing changes for players.
+- Added a console command for server admins. Nothing changes for players.
 
 ## 0.1.134
 
