@@ -27,11 +27,11 @@ namespace PraetorisClient.MainMenu
 
         internal static void Bind(ConfigFile config)
         {
-            ServerAddress = config.Bind(Section, "ServerAddress", "135.148.136.161:5800",
+            ServerAddress = config.Bind(Section, "ServerAddress", "",
                 "Address and game port that Join Praetoris connects to.");
             StatusQueryPort = config.Bind(Section, "StatusQueryPort", 0,
                 "Steam query port for the online count. 0 uses the game port plus 1.");
-            SeasonName = config.Bind(Section, "SeasonName", "Season 8", "Season name on the main menu.");
+            SeasonName = config.Bind(Section, "SeasonName", "Season 9", "Season name on the main menu.");
             NewsUrl = config.Bind(Section, "NewsUrl", "https://raw.githubusercontent.com/jneb802/PraetorisClient/main/news.json",
                 "Web address of the server news file.");
             NewsChannelUrl = config.Bind(Section, "NewsChannelUrl", "https://discord.com/channels/1289659443780255902/1484794663654391932",

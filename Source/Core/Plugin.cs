@@ -28,6 +28,8 @@ namespace PraetorisClient
     [BepInDependency(PublicBasicPickables.ProtectiveWardsGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(ShippingPortDepartures.MwlGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(Tombstones.TombstoneAccess.GroupsGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(ValheimEncounters.EncountersFeature.FortressGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(ValheimEncounters.EncountersFeature.StandaloneGuid, BepInDependency.DependencyFlags.SoftDependency)]
 
     public class PraetorisClientPlugin : BaseUnityPlugin
     {
@@ -147,6 +149,7 @@ namespace PraetorisClient
 
             Instance = this;
             BindConfig();
+            bool encountersOn = ValheimEncounters.EncountersFeature.Initialize(Config, gameObject);
             BuildCameraFeature.BuildCamera.Initialize(Config);
             MainMenu.MainMenuSettings.Bind(Config);
             MainMenu.MenuScene.RegisterCommand();
@@ -181,7 +184,7 @@ namespace PraetorisClient
             Pyre.PyreBurn.Register();
             FrameTimeMonitor.Initialize();
             RpcTraceTelemetry.Initialize();
-            ApplyHarmonyPatches(epicLootLoaded);
+            ApplyHarmonyPatches(epicLootLoaded, encountersOn);
             CraftyBoxesWardGuard.TryApply(_harmony);
             PublicBasicPickables.TryApply(_harmony);
             ShippingPortDepartures.Initialize(_harmony);
@@ -213,7 +216,7 @@ namespace PraetorisClient
             Log.LogInfo("Disabled the Epic Loot configuration choice window on the main menu.");
         }
 
-        private void ApplyHarmonyPatches(bool epicLootLoaded)
+        private void ApplyHarmonyPatches(bool epicLootLoaded, bool encountersOn)
         {
             foreach (Type type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly()))
             {
@@ -222,6 +225,14 @@ namespace PraetorisClient
                     (typeNamespace.StartsWith("EpicLootLeslieAlphaTest", StringComparison.Ordinal) ||
                      typeNamespace.StartsWith("PraetorisClient.EpicLootFeature", StringComparison.Ordinal)))
                 {
+                    continue;
+                }
+                if (!encountersOn && typeNamespace == nameof(ValheimEncounters)) continue;
+
+                if (typeNamespace == nameof(ValheimEncounters))
+                {
+                    try { _harmony.CreateClassProcessor(type).Patch(); }
+                    catch (Exception ex) { Log.LogError($"Encounter stones: patch {type.FullName} failed and is skipped: {ex}"); }
                     continue;
                 }
 
@@ -421,6 +432,7 @@ namespace PraetorisClient
             {
                 string scope = args.InitialSynchronization ? "initial" : "updated";
                 Log.LogInfo($"Jotunn synchronized PraetorisClient configuration ({scope}).");
+                if (args.InitialSynchronization) ValheimEncounters.EncountersFeature.WarnIfServerDiffers();
             }
         }
 
