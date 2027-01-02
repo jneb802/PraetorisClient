@@ -156,11 +156,10 @@ internal static class RoadTravelService
                 { Reject(sender, nonce, SpacingMessage); return; }
                 Quote quote = new() { Id = nonce, FromPort = fromPort, Source = id, SourceIdentity = source.Identity, Peer = peer, Expires = Time.unscaledTime + 120 };
                 List<Destination> destinations = fromPort ? ConnectedStops(source) : ConnectedPorts(source);
-                // With nothing reachable, say which ruined bridge cuts the road. From a port, the port map stays open
-                // with its ordinary port destinations.
-                if (destinations.Count == 0 && TryDescribeBlockedRoute(source, fromPort ? BlockedStops(source) : BlockedPorts(source),
-                        fromPort ? "a road travel wagon" : null, out string blockedMessage))
-                { Reject(sender, nonce, blockedMessage); return; }
+                // With nothing reachable, the client says which ruined bridge cuts the road. From a port, the port map
+                // stays open with its ordinary port destinations.
+                List<BlockedRoute> blocked = destinations.Count > 0 ? new() : fromPort ? BlockedStops(source) : BlockedPorts(source);
+                if (blocked.Count > 0) { ReplyBlocked(sender, nonce, source, fromPort, blocked); return; }
                 ZPackage result = new(); result.Write(operation); result.Write(nonce); result.Write(destinations.Count);
                 foreach (Destination destination in destinations)
                 {
@@ -295,63 +294,67 @@ internal static class RoadTravelService
         return result;
     }
 
-    private const float PlaceNameMinSpacing = 1024f;
-    private static readonly string[] CompassPoints =
-        { "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest" };
-
     /// <summary>
-    /// The player's message for the blocked route from <paramref name="from"/> that the fewest bridges cut (then the
-    /// nearest): how many ruined bridges cut it, where the nearest one is, and whether they are being repaired.
-    /// <paramref name="target"/> names the destination in the message; null uses the destination's own name.
+    /// Server: an "error" reply with the general message for the best blocked route from <paramref name="from"/> (the
+    /// fewest ruined bridges, then the nearest destination), followed by that route's port, ruined bridges and the nearest
+    /// one's centre. Only the player's client knows which ports the player has found and which land they have explored,
+    /// so a client that reads the route writes the message; an older client shows the general message.
     /// </summary>
-    private static bool TryDescribeBlockedRoute(Destination from, List<BlockedRoute> blocked, string? target, out string message)
+    private static void ReplyBlocked(long sender, string nonce, Destination from, bool fromPort, List<BlockedRoute> blocked)
     {
-        message = "";
-        if (blocked.Count == 0) return false;
-
         BlockedRoute best = blocked
             .OrderBy(r => r.BlockingJobIds.Count)
             .ThenBy(r => Utils.DistanceXZ(from.Position, r.Destination.Position))
             .ThenBy(r => r.Destination.Name, StringComparer.Ordinal)
             .ThenBy(r => r.Destination.Key, StringComparer.Ordinal)
             .First();
-
-        int count = best.BlockingJobIds.Count;
-        int claimed = best.BlockingJobIds.Count(RoadBridgeJobsBridge.IsClaimed);
-        string where = TryFindNearestBlockingJobCenter(from.Position, best.BlockingJobIds, out Vector3 nearestCenter)
-            ? DescribeBridgeLocation(from.Position, nearestCenter) : "";
-        string cut = $"The road to {target ?? best.Destination.Name} is cut by ";
-        if (count == 1)
+        bool located = TryFindNearestBlockingJobCenter(from.Position, best.BlockingJobIds, out Vector3 bridge);
+        RoadBlockedMessage.Sent route = new()
         {
-            message = cut + "a ruined bridge" + (where.Length > 0 ? " " + where : "") +
-                (claimed == 1 ? " that is being repaired." : " — repair it to restore wagon travel.");
-        }
-        else
-        {
-            message = cut + count + " ruined bridges" + (where.Length > 0 ? " (nearest " + where + ")" : "") +
-                (claimed == count ? ", all being repaired."
-                    : claimed == 0 ? " — repair them to restore wagon travel."
-                    : "; " + claimed + (claimed == 1 ? " is" : " are") + " being repaired — repair the others to restore wagon travel.");
-        }
-        return true;
+            // The destination port from a wagon (a port's Key is its PortGUID); none from a port, whose message names none.
+            Port = fromPort ? "" : best.Destination.Key,
+            Target = fromPort ? "a road travel wagon" : best.Destination.Name,
+            Bridges = best.BlockingJobIds.Count, Claimed = best.BlockingJobIds.Count(RoadBridgeJobsBridge.IsClaimed),
+            Located = located, OriginX = from.Position.x, OriginZ = from.Position.z, BridgeX = bridge.x, BridgeZ = bridge.z
+        };
+        ZPackage result = new(); result.Write("error"); result.Write(nonce);
+        result.Write(RoadBlockedMessage.Describe(RoadBlockedMessage.Judge(route, _ => false, (_, _) => false)));
+        RoadBlockedMessage.Write(new Wire(result), route);
+        Reply(sender, result);
     }
 
-    private static string DescribeBridgeLocation(Vector3 origin, Vector3 bridgeCenter)
+    private const float PlaceNameMinSpacing = 1024f;
+
+    /// <summary>
+    /// Client: the message for the blocked route after an "error" reply's general message. It names the route, with where
+    /// its nearest ruined bridge is, only when the player knows its port (MWL's known ports, which the port map lists) and
+    /// the bridge lies on the player's explored map; otherwise it is general.
+    /// </summary>
+    private static string DescribeBlocked(ZPackage package)
     {
-        if (Islands.IslandApi.TryGetPlaceName(bridgeCenter, PlaceNameMinSpacing, out string placeName) && !string.IsNullOrWhiteSpace(placeName))
-            return "near " + placeName;
+        RoadBlockedMessage.Sent sent = RoadBlockedMessage.Read(new Wire(package));
+        Player? player = Player.m_localPlayer;
+        RoadBlockedMessage.Route route = RoadBlockedMessage.Judge(sent,
+            port => player != null && RoadTravelBridge.KnownPort(player, port),
+            (x, z) => Minimap.instance != null && Minimap.instance.IsExplored(new Vector3(x, 0f, z)));
+        return RoadBlockedMessage.Describe(route, _ =>
+            Islands.IslandApi.TryGetPlaceName(new Vector3(sent.BridgeX, 0f, sent.BridgeZ), PlaceNameMinSpacing, out string place)
+                ? place : "");
+    }
 
-        float dx = bridgeCenter.x - origin.x;
-        float dz = bridgeCenter.z - origin.z;
-        float distance = Mathf.Sqrt(dx * dx + dz * dz);
-        if (distance < 10f)
-            return "nearby";
-
-        int meters = Mathf.Max(10, Mathf.RoundToInt(distance / 10f) * 10);
-        float bearing = Mathf.Atan2(dx, dz) * Mathf.Rad2Deg;
-        if (bearing < 0f) bearing += 360f;
-        int sector = Mathf.FloorToInt((bearing + 22.5f) / 45f) % 8;
-        return $"about {meters} m {CompassPoints[sector]}";
+    /// <summary>A ZPackage as <see cref="RoadBlockedMessage.IWire"/>.</summary>
+    private sealed class Wire : RoadBlockedMessage.IWire
+    {
+        private readonly ZPackage _package;
+        internal Wire(ZPackage package) => _package = package;
+        public void Write(string value) => _package.Write(value);
+        public void Write(int value) => _package.Write(value);
+        public void Write(bool value) => _package.Write(value);
+        public void Write(float value) => _package.Write(value);
+        public string ReadString() => _package.ReadString();
+        public int ReadInt() => _package.ReadInt();
+        public bool ReadBool() => _package.ReadBool();
+        public float ReadSingle() => _package.ReadSingle();
     }
 
     private static bool TryFindNearestBlockingJobCenter(Vector3 origin, IList<string> jobIds, out Vector3 center)
@@ -430,7 +433,13 @@ internal static class RoadTravelService
             string operation = package.ReadString();
             string nonce = package.ReadString();
             if (nonce != _menu) return;
-            if (operation == "error") { Fail(package.ReadString()); return; }
+            if (operation == "error")
+            {
+                string message = package.ReadString();
+                // A blocked route follows the general message (ReplyBlocked).
+                Fail(package.GetPos() < package.Size() ? DescribeBlocked(package) : message);
+                return;
+            }
             if (operation is "ports" or "wagons")
             {
                 _requestDeadline = 0;

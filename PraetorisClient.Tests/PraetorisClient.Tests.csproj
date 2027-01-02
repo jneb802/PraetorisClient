@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="../Source/Islands/IslandMap.cs" Link="ModSource/IslandMap.cs" />
     <Compile Include="../Source/Islands/IslandNames.cs" Link="ModSource/IslandNames.cs" />
+    <Compile Include="../Source/RoadTravel/RoadBlockedMessage.cs" Link="ModSource/RoadBlockedMessage.cs" />
   </ItemGroup>
 
   <ItemGroup>
