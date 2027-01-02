@@ -29,6 +29,8 @@ internal static class RoadTravelBridge
     internal static Func<List<ZDO>> Ports = null!;
     internal static PortId Port = null!;
     internal static PortLocation Location = null!;
+    /// <summary>MWL's own known-port rule (the player has talked to the port's trader), which its port map uses.</summary>
+    internal static Func<Player, string, bool> KnownPort = (_, _) => false;
     internal static TravelMap OpenMap = null!;
     internal static PortMapDestinations AddDestinations = null!;
     internal static bool Available { get; private set; }
@@ -42,13 +44,13 @@ internal static class RoadTravelBridge
             Type roads = AccessTools.TypeByName("ProceduralRoads.RoadTravelApi") ?? throw new TypeLoadException("Road API missing");
             Type ports = AccessTools.TypeByName("More_World_Locations_AIO.PortApi") ?? throw new TypeLoadException("Port API missing");
             // Roads API 2 answers on clients from the server's copy, which ProceduralRoads sends itself.
-            if ((int)roads.GetField("ApiVersion")!.GetRawConstantValue() != RoadsApi || (int)ports.GetField("ApiVersion")!.GetRawConstantValue() != PortsApi)
+            if (ApiVersion(roads) != RoadsApi || ApiVersion(ports) != PortsApi)
                 throw new NotSupportedException("Road travel API version differs");
             Find = Bind<FindRoad>(roads, "TryFindRoad"); Access = Bind<LocationAccess>(roads, "TryGetLocationAccess");
             Connected = Bind<Func<string, string, bool>>(roads, "Connected");
             Ready = Bind<Func<bool>>(roads, "get_Ready");
             Ports = Bind<Func<List<ZDO>>>(ports, "GetPorts"); Port = Bind<PortId>(ports, "TryGetPort");
-            Location = Bind<PortLocation>(ports, "TryGetLocation");
+            Location = Bind<PortLocation>(ports, "TryGetLocation"); KnownPort = Bind<Func<Player, string, bool>>(ports, "IsKnownPort");
             OpenMap = Bind<TravelMap>(ports, "OpenTravelMap");
             AddDestinations = Bind<PortMapDestinations>(ports, "AddPortMapDestinations");
             Bind<Action<Action<ZDO, Vector3>>>(ports, "AddPortMapSource")(RoadTravelService.OnPortMapOpened);
@@ -57,7 +59,11 @@ internal static class RoadTravelBridge
         }
         catch (Exception e) { Status = "Road travel unavailable: " + e.Message; PraetorisClientPlugin.Log.LogWarning(Status); }
     }
-    private static T Bind<T>(Type type, string method) where T : Delegate =>
+    /// <summary>The soft-dependency API class's <c>ApiVersion</c> constant; -1 when it has none.</summary>
+    internal static int ApiVersion(Type api) =>
+        api.GetField("ApiVersion", BindingFlags.Public | BindingFlags.Static) is { IsLiteral: true } field ? Convert.ToInt32(field.GetRawConstantValue()) : -1;
+    /// <summary>Binds a public static method, or a property getter as <c>get_Name</c>, of a soft-dependency API.</summary>
+    internal static T Bind<T>(Type type, string method) where T : Delegate =>
         (T)Delegate.CreateDelegate(typeof(T), type.GetMethod(method, BindingFlags.Public | BindingFlags.Static)
             ?? throw new MissingMethodException(type.FullName, method));
 }
